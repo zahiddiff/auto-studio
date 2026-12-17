@@ -1,0 +1,11 @@
+Fonts bundled with Auto Studio. All are licensed under the SIL Open Font License, Version 1.1 (full text in OFL.txt).
+
+Anton-Regular.ttf: Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
+BebasNeue-Regular.ttf: Copyright 2019 The Bebas Neue Project Authors (https://github.com/dharmatype/Bebas-Neue)
+GreatVibes-Regular.ttf: Copyright 2010 The Great Vibes Pro Project Authors (https://github.com/googlefonts/great-vibes)
+KaushanScript-Regular.ttf: Copyright (c) 2011, Pablo Impallari (www.impallari.com|impallari@gmail.com),Copyright (c) 2011, Igino Marini. (www.ikern.com|mail@iginomarini.com),with Reserved Font Name Kaushan Script.
+Montserrat-VF.ttf: Copyright 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)
+Orbitron-VF.ttf: Copyright 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron), with Reserved Font Name: "Orbitron".
+Pacifico-Regular.ttf: Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico)
+PlayfairDisplay-VF.ttf: Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name "Playfair Display".
+Righteous-Regular.ttf: Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with ReservedFont Name "Righteous"

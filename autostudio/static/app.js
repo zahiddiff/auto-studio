@@ -135,7 +135,9 @@ $("#btn-dl-required").onclick = async () => { await api("/api/library/install-re
 $("#btn-continue").onclick = () => show("photos");
 
 /* ---------------------------------------------------------------- photos */
-const STATUS_TEXT = { queued: "Waiting…", cutting: "Removing background…", rendering: "Placing in studio…", done: "", error: "Error" };
+const STATUS_TEXT = { queued: "Waiting…", cutting: "Removing background…", relighting: "AI studio lighting…", completing: "AI completing car…", rendering: "Placing in studio…", done: "", error: "Error" };
+const WORKING = ["queued", "cutting", "completing", "relighting", "rendering"];
+const fmtTime = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`;
 
 function cardFor(it) {
   const c = el("div", "card"); c.dataset.id = it.id;
@@ -157,8 +159,12 @@ function updateCard(c, it) {
   const url = it.status === "done" || it.output ? `/api/items/${it.id}/thumb?v=${it.version}` : `/api/items/${it.id}/original`;
   if (img.dataset.url !== url) { img.style.backgroundImage = `url("${url}")`; img.dataset.url = url; }
   const badge = $(".badge", c);
-  badge.className = "badge " + it.status + (["queued", "cutting", "rendering"].includes(it.status) ? " pulse" : "");
-  badge.textContent = it.status === "error" ? "Error: " + it.error : STATUS_TEXT[it.status] || it.status;
+  badge.className = "badge " + it.status + (WORKING.includes(it.status) ? " pulse" : "");
+  badge.textContent = it.status === "error" ? "Error: " + it.error
+    : (STATUS_TEXT[it.status] || it.status) + ((it.status === "relighting" || it.status === "completing") && it.progress ? ` ${Math.round(it.progress * 100)}%` : "");
+  let flag = $(".aiflag", c);
+  if (!flag) { flag = el("div", "aiflag", "AI-completed · check"); flag.title = "Part of this car was drawn by AI because it was outside the photo. Check it before publishing."; img.append(flag); }
+  flag.style.display = it.ai_completed ? "" : "none";
   const t = $(".title", c);
   t.textContent = it.name || "Unnamed car"; t.className = "title" + (it.name ? "" : " unnamed");
   let sub = it.source_name;
@@ -183,12 +189,20 @@ function renderGrid() {
   $$("[data-needs-sel]").forEach(b => (b.disabled = !state.selected.size));
   $("#btn-select-all").textContent = state.selected.size && state.selected.size === state.items.length ? "Select none" : "Select all";
   const q = state.queue, cnt = q.counts || {};
-  const working = (cnt.queued || 0) + (cnt.cutting || 0) + (cnt.rendering || 0);
+  const working = (cnt.queued || 0) + (cnt.cutting || 0) + (cnt.relighting || 0) + (cnt.rendering || 0);
   let line = `${q.total || 0} photo(s) · ${cnt.done || 0} ready`;
   if (working) line += ` · ${working} in progress`;
   if (cnt.error) line += ` · ${cnt.error} with errors`;
   if (state.selected.size) line += ` · ${state.selected.size} selected`;
   $("#statusline").textContent = line;
+  const b = q.batch || {};
+  $("#batch").hidden = !b.total;
+  if (b.total) {
+    $("#batch").classList.toggle("finished", !!b.finished);
+    $("#batch-text").textContent = b.finished ? `✓ Generated ${b.total} picture(s) in ${fmtTime(b.elapsed)}` : `Generating ${b.done} / ${b.total}`;
+    $("#batch-eta").textContent = b.finished ? "" : (b.eta ? `about ${fmtTime(b.eta)} left` : "estimating time…");
+    $("#batch-bar").style.width = Math.round(100 * b.done / b.total) + "%";
+  }
 }
 
 function toggleSel(id) {
@@ -204,7 +218,7 @@ async function refreshItems() {
     if (state.editId) syncEditor();
   } catch { /* server restarting */ }
   clearTimeout(refreshItems._t);
-  const busy = state.items.some(i => ["queued", "cutting", "rendering"].includes(i.status) || i.ident?.status === "working");
+  const busy = state.items.some(i => WORKING.includes(i.status) || i.ident?.status === "working");
   refreshItems._t = setTimeout(refreshItems, busy ? 1200 : 4000);
 }
 
@@ -263,6 +277,22 @@ $("#btn-rerender").onclick = async () => {
   const ids = state.selected.size ? [...state.selected] : null;
   const r = await api("/api/items/rerender", { method: "POST", json: ids ? { ids } : {} });
   toast(`Re-rendering ${r.count} photo(s) with the current studio settings`); refreshItems();
+};
+$("#btn-generate").onclick = async () => {
+  const ids = state.selected.size ? [...state.selected] : null;
+  const n = ids ? ids.length : state.items.length;
+  if (!n) { toast("Add photos first"); return; }
+  const rs = await api("/api/relight-status").catch(() => ({}));
+  const ai = state.settings?.ai_light ?? (await api("/api/settings")).ai_light;
+  const box = el("div");
+  box.append(el("p", "", `Generate ${n} studio picture(s) with the current studio settings${ai && rs.ready ? " and AI Studio Lighting" : ""}.`));
+  if (ai && rs.ready && rs.device === "cpu") box.append(el("div", "warnbox", "No graphics card found: AI lighting takes about 5-10 minutes per photo on this PC (Normal quality; Draft is about 2). You can leave it running overnight."));
+  const chk = el("label", "chk"); const cb = el("input"); cb.type = "checkbox";
+  chk.append(cb, document.createTextNode("Redo AI lighting even for photos already lit")); if (ai && rs.ready) box.append(chk);
+  const ok = await dialog({ title: "⚡ Generate all", body: box, buttons: [{ label: "Cancel", value: false }, { label: "Start", value: true, primary: true }] });
+  if (!ok) return;
+  await api("/api/generate-all", { method: "POST", json: { ids, force_relight: cb.checked } });
+  refreshItems();
 };
 $("#btn-export").onclick = async () => {
   const ids = state.selected.size ? [...state.selected] : null;
@@ -330,8 +360,13 @@ function syncEditor(force = false) {
   const a = it.adj || {};
   if (force) {
     $("#adj-scale").value = a.scale ?? 1; $("#adj-dx").value = a.dx ?? 0; $("#adj-dy").value = a.dy ?? 0;
-    $("#adj-exposure").value = a.exposure ?? 0; $("#adj-flip").checked = !!a.flip;
+    $("#adj-exposure").value = a.exposure ?? 0; $("#adj-flip").checked = !!a.flip; $("#adj-rotate").value = a.rotate ?? 0;
+    $("#adj-ai").value = a.ai || "default";
+    $("#adj-complete").value = a.complete || "default";
   }
+  const rep = it.light_report;
+  $("#ed-completed").style.display = it.ai_completed ? "" : "none";
+  $("#ed-light").textContent = rep ? (rep.reasons && rep.reasons.length ? "Lighting check: " + rep.reasons.join(", ") + "." : "Lighting check: no problem found.") : "";
   $("#ed-download").href = `/api/items/${it.id}/output?download=1`;
   // refresh the picture when a new render finished
   const img = $("#ed-img");
@@ -389,12 +424,17 @@ async function saveAdj(patch) {
   edShowOriginal = false; $("#ed-after").classList.add("on"); $("#ed-before").classList.remove("on");
   loadEditorImage(true);
 }
-const adjInputs = { "adj-scale": "scale", "adj-dx": "dx", "adj-dy": "dy", "adj-exposure": "exposure" };
+const adjInputs = { "adj-scale": "scale", "adj-dx": "dx", "adj-dy": "dy", "adj-exposure": "exposure", "adj-rotate": "rotate" };
 for (const [idn, key] of Object.entries(adjInputs)) $("#" + idn).onchange = e => saveAdj({ [key]: parseFloat(e.target.value) });
 $("#adj-flip").onchange = e => saveAdj({ flip: e.target.checked });
+$("#adj-complete").onchange = e => saveAdj({ complete: e.target.value });
+$("#adj-ai").onchange = e => {
+  saveAdj({ ai: e.target.value });
+  if (e.target.value === "on") toast("AI lighting will run for this photo. On a PC without a graphics card this takes a few minutes.");
+};
 $("#adj-reset").onclick = () => {
-  $("#adj-scale").value = 1; $("#adj-dx").value = 0; $("#adj-dy").value = 0; $("#adj-exposure").value = 0; $("#adj-flip").checked = false;
-  saveAdj({ scale: 1, dx: 0, dy: 0, exposure: 0, flip: false });
+  $("#adj-scale").value = 1; $("#adj-dx").value = 0; $("#adj-dy").value = 0; $("#adj-exposure").value = 0; $("#adj-flip").checked = false; $("#adj-rotate").value = 0;
+  saveAdj({ scale: 1, dx: 0, dy: 0, exposure: 0, flip: false, rotate: 0 });
 };
 
 /* plate covers: drawn on an overlay that exactly matches the picture */
@@ -447,7 +487,7 @@ $("#plate-clear").onclick = () => saveAdj({ plates: [] });
 /* ---------------------------------------------------------------- settings */
 const form = $("#settings-form");
 function fillForm(s) {
-  for (const inp of $$("input[name], select[name]", form)) {
+  for (const inp of $$("input[name], select[name], textarea[name]", form)) {
     const v = s[inp.name];
     if (v === undefined) continue;
     if (inp.type === "checkbox") inp.checked = !!v;
@@ -458,12 +498,16 @@ function fillForm(s) {
   $(".logo-text-fields").style.display = s.logo_mode === "text" ? "" : "none";
   $(".logo-image-fields").style.display = s.logo_mode === "image" ? "" : "none";
   if (s.logo_file) $("#logo-thumb").src = "/api/brand/logo?t=" + Date.now(); else $("#logo-thumb").removeAttribute("src");
+  $$("#logo-styles button").forEach(b => {
+    b.classList.toggle("on", b.dataset.style === s.logo_style);
+    $("img", b).src = `/api/logo-preview?style=${b.dataset.style}&t=${Date.now()}`;
+  });
   const names = { "birefnet-general": "BiRefNet General", "birefnet-lite": "BiRefNet Lite", "isnet-general": "ISNet" };
   $("#seg-in-use").textContent = s.seg_model_in_use ? `In use now: ${names[s.seg_model_in_use] || s.seg_model_in_use}` + (s.seg_model !== "auto" && s.seg_model !== s.seg_model_in_use ? " (the chosen model is not downloaded)" : "") : "";
 }
 function readForm() {
   const d = {};
-  for (const inp of $$("input[name], select[name]", form)) {
+  for (const inp of $$("input[name], select[name], textarea[name]", form)) {
     if (inp.type === "checkbox") d[inp.name] = inp.checked;
     else if (inp.type === "radio") { if (inp.checked) d[inp.name] = inp.value; }
     else if (inp.type === "range") d[inp.name] = parseFloat(inp.value);
@@ -473,6 +517,18 @@ function readForm() {
   return d;
 }
 async function loadSettings() {
+  const rs = await api("/api/relight-status").catch(() => null);
+  if (rs) {
+    const cb = $("input[name=ai_light]");
+    cb.disabled = !rs.ready;
+    $("#ai-box").classList.toggle("off", !rs.ready);
+    const dev = rs.device === "cuda" ? `Graphics card: ${rs.gpu_name} (${rs.vram_gb} GB)` : rs.device === "mps" ? "Apple Silicon GPU" : "";
+    $("#ai-note").textContent = [rs.note, rs.ready && dev].filter(Boolean).join(" ") || "Ready.";
+    const c = rs.complete || {};
+    $("input[name=ai_complete]").disabled = !c.ready;
+    $("#complete-note").textContent = c.ready ? (c.note || "Ready.") : (c.note || "");
+    $("textarea[name=ai_prompt]").placeholder = rs.default_prompt || "";
+  }
   state.settings = await api("/api/settings");
   fillForm(state.settings);
   const sel = $("#preview-item"), cur = sel.value;
@@ -527,6 +583,16 @@ $("#btn-recut").onclick = async () => {
   $("#hw-chip").textContent = info.gpu.length ? "GPU: " + info.gpu[0].replace("ExecutionProvider", "") : `CPU mode · ${info.ram_gb} GB RAM`;
   $("#hw-chip").className = "chip" + (info.gpu.length ? " ok" : "");
   $("#sizes").innerHTML = info.sizes.map(s => `<option value="${s}">${s}</option>`).join("");
+  const fontOpts = Object.entries(info.fonts).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+  $("#fonts-main").innerHTML = fontOpts; $("#fonts-tag").innerHTML = fontOpts;
+  const ls = $("#logo-styles");
+  for (const [k, label] of Object.entries(info.logo_styles)) {
+    const b = el("button"); b.type = "button"; b.dataset.style = k;
+    const im = el("img"); im.alt = label; b.append(im, el("span", "", label));
+    b.onclick = () => saveSettings({ logo_style: k });
+    ls.append(b);
+  }
+  $$("#logo-pos button").forEach(b => (b.onclick = () => saveSettings({ logo_x: +b.dataset.x, logo_y: +b.dataset.y })));
   const pre = $("#presets");
   for (const [name, p] of Object.entries(info.presets)) {
     const b = el("button"); b.type = "button"; b.dataset.preset = name;

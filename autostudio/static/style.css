@@ -163,3 +163,20 @@ main { flex: 1; padding: 20px; min-height: 0; }
   .editor { grid-template-columns: 1fr; height: auto; }
   .topbar { flex-wrap: wrap; gap: 10px; }
 }
+
+/* bulk progress */
+.batch { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; margin-top: 12px; }
+.batch-top { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 13px; }
+.batch.finished .bar > div { background: var(--ok); }
+/* logo designs */
+.logo-styles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0 10px; }
+.logo-styles button { border: 1px solid var(--line); border-radius: 8px; padding: 0; background: var(--panel2); cursor: pointer; overflow: hidden; color: var(--muted); font: 11px system-ui; }
+.logo-styles button img { width: 100%; height: 54px; object-fit: contain; display: block; background: #e4e7ea; }
+.logo-styles button span { display: block; padding: 3px 4px; }
+.logo-styles button.on { border-color: var(--accent); color: var(--text); }
+.ai-box { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; }
+.ai-box.off { opacity: .6; }
+
+.card .aiflag { position: absolute; left: 8px; bottom: 8px; font-size: 11px; padding: 2px 8px; border-radius: 99px; background: rgba(214, 140, 20, .92); color: #111; font-weight: 600; }
+.stack-label { display: block; font-size: 12px; color: var(--muted, #9aa3b2); margin: 8px 0 4px; }
+textarea[name=ai_prompt] { width: 100%; box-sizing: border-box; background: #0f1216; color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 12px; resize: vertical; }
