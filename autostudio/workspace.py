@@ -338,12 +338,27 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
     import hashlib
     from dataclasses import replace
     adj = studio.ItemAdjust.from_dict(it.get("adj"))
+    clean = replace(s, logo_mode="none", watermark=False)
+    new_car = s.gen_scene == "new"
+    prompt = s.gen_prompt
+    if new_car:
+        # a new picture of the same model and colour at the Encar angle: the AI paints over a
+        # clay model of the right body shape, placed like every other car
+        desc, body, rgb = car_description(it, photo, mask, s)
+        from . import clay
+        c = clay.render(body, rgb, 1400)
+        photo, mask = c.convert("RGB"), c.getchannel("A")
+        clean, s = replace(clean, auto_tone=False), replace(s, auto_tone=False)
+        # plate covers etc. were for the photo; a little smaller, as the AI tends to draw the car larger
+        adj = studio.ItemAdjust(scale=adj.scale * 0.9, dx=adj.dx, dy=adj.dy)
+        prompt = (s.gen_prompt or generate.NEW_PROMPT).replace("{desc}", desc)
+        update(it["id"], ai_desc=desc, ai_body=body)
     # the layout: the car placed in the empty studio, without logo, watermark or plate badges
-    layout = studio.render(photo, mask, replace(s, logo_mode="none", watermark=False), replace(adj, plates=[]))
+    layout = studio.render(photo, mask, clean, replace(adj, plates=[]))
     final = studio.render(photo, mask, s, adj)
     v = _variant(it)
     h = hashlib.sha1(layout.resize((200, 120)).tobytes())
-    h.update(f"{generate.METHOD}|{s.ai_quality}|{s.gen_prompt}|{s.gen_scene}|{v}".encode())
+    h.update(f"{generate.METHOD}|{s.ai_quality}|{prompt}|{s.gen_scene}|{v}".encode())
     key = h.hexdigest()
     f = GENERATED_DIR / f"{it['id']}.png"
     if f.exists() and it.get("gen_key") == key:
@@ -351,17 +366,46 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
     else:
         update(it["id"], status="generating", progress=0.0)
         _free_for("generate")
-        ai_room = s.gen_scene == "ai"
+        ai_room = s.gen_scene in ("ai", "new")
         guide = (generate.turntable_guide(layout.size, studio.floor_geometry(s, *layout.size))
                  if ai_room and s.turntable else None)
-        gen = generate.generate(layout, prompt=s.gen_prompt, quality=s.ai_quality, seed=2024 + 1000 * v,
-                                strength=0.75 if ai_room else 0.6, guide=guide,
+        gen = generate.generate(layout, prompt=prompt, quality=s.ai_quality, seed=2024 + 1000 * v,
+                                strength=generate.NEW_STRENGTH if new_car else 0.75 if ai_room else 0.6,
+                                control=generate.NEW_CONTROL if new_car else 0.8, guide=guide,
                                 progress=lambda x: update(it["id"], progress=round(x, 2)))
         GENERATED_DIR.mkdir(parents=True, exist_ok=True)
         gen.save(f)
         update(it["id"], gen_key=key)
-    update(it["id"], ai_generated=True, status="rendering")
-    return generate.finish(gen, layout, final, layout.info["car_alpha"], scene=s.gen_scene)
+    update(it["id"], ai_generated=True, ai_new=new_car, status="rendering")
+    return generate.finish(gen, layout, final, layout.info["car_alpha"], colour=0.0 if new_car else 0.85,
+                           scene="studio" if s.gen_scene == "studio" else "ai")
+
+
+def car_description(it: dict, photo: Image.Image, mask: Image.Image, s: studio.StudioSettings) -> tuple[str, str, tuple]:
+    """(description for the AI, body shape, paint colour) of a photo's car: what the user typed in
+    the editor, else its colour (read from the photo) and its name."""
+    from dataclasses import replace
+    from . import clay, generate
+    adj = it.get("adj") or {}
+    look = studio.render(photo, mask, replace(s, logo_mode="none", watermark=False), studio.ItemAdjust())
+    colour = generate.paint_colour(look, look.info["car_alpha"])
+    a = np.asarray(look.info["car_alpha"]) > 230
+    px = np.asarray(look, np.float32)[a]
+    lum = px.mean(1)
+    body_px = px[(lum > 30) & (px.max(1) < 245)]
+    rgb = tuple(int(v) for v in np.median(body_px, 0)) if len(body_px) else (170, 172, 176)
+    name = (it.get("name") or "").strip()
+    desc = (adj.get("desc") or "").strip()
+    body = adj.get("body") or "auto"
+    if body == "auto":
+        body = clay.body_from_name(desc or name)
+    if not desc:
+        words = {"city": "city car", "suv": "SUV"}.get(body, body)
+        desc = " ".join(w for w in (colour, name) if w)
+        if words.lower() not in desc.lower():
+            desc += f" {words}"
+        desc = desc.strip()
+    return desc, body, rgb
 
 
 def _cut_only(item_id: str) -> None:
@@ -382,7 +426,12 @@ def _render(item_id: str) -> None:
         t.thumbnail((480, 480))
         t.save(thumb_src, quality=85)
     mask = _load_mask(it, photo, s)
-    photo, mask, mask_file = _complete_car(get(item_id), photo, mask, s)
+    from . import generate
+    if not (s.gen_scene == "new" and wants_generate(it, s) and generate.status()["ready"]):
+        # a new AI car is drawn whole from a clay model: nothing to complete
+        photo, mask, mask_file = _complete_car(get(item_id), photo, mask, s)
+    else:
+        mask_file = MASKS_DIR / f"{item_id}.png"
     out = _generated(get(item_id), photo, mask, s)
     if out is None:
         relit = _relit_photo(get(item_id), photo, mask, s, mask_file)

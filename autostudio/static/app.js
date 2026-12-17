@@ -171,7 +171,7 @@ function updateCard(c, it) {
     : (STATUS_TEXT[it.status] || it.status) + (["relighting", "completing", "generating"].includes(it.status) && it.progress ? ` ${Math.round(it.progress * 100)}%` : "");
   let flag = $(".aiflag", c);
   if (!flag) { flag = el("div", "aiflag"); img.append(flag); }
-  flag.textContent = it.ai_generated ? "AI-generated · check" : "AI-completed · check";
+  flag.textContent = it.ai_new ? "AI picture · not the real car" : it.ai_generated ? "AI-generated · check" : "AI-completed · check";
   flag.title = it.ai_generated ? "This picture was painted by AI from the photo. Check badges, wheels and details against the real car before publishing."
     : "Part of this car was drawn by AI because it was outside the photo. Check it before publishing.";
   flag.style.display = it.ai_completed || it.ai_generated ? "" : "none";
@@ -378,11 +378,18 @@ function syncEditor(force = false) {
     $("#adj-ai").value = a.ai || "default";
     $("#adj-complete").value = a.complete || "default";
     $("#adj-generate").value = a.generate || "default";
+    $("#adj-desc").value = a.desc || "";
+    $("#adj-desc").placeholder = it.ai_desc || "e.g. silver 2019 Honda Civic coupe";
+    $("#adj-body").value = a.body || "auto";
   }
   const rep = it.light_report;
   $("#ed-completed").style.display = it.ai_completed ? "" : "none";
   $("#adj-variant").style.display = (it.ai_completed || it.ai_generated || it.relit_key) ? "" : "none";
-  $("#ed-generated").style.display = it.ai_generated ? "" : "none";
+  $("#ed-generated").style.display = it.ai_generated && !it.ai_new ? "" : "none";
+  $("#ed-new").style.display = it.ai_generated && it.ai_new ? "" : "none";
+  const newMode = (state.settings?.gen_scene || "new") === "new";
+  $("#row-desc").style.display = newMode ? "" : "none";
+  $("#row-body").style.display = newMode ? "" : "none";
   $("#ed-light").textContent = rep ? (rep.reasons && rep.reasons.length ? "Lighting check: " + rep.reasons.join(", ") + "." : "Lighting check: no problem found.") : "";
   $("#ed-download").href = `/api/items/${it.id}/output?download=1`;
   // refresh the picture when a new render finished
@@ -446,6 +453,8 @@ for (const [idn, key] of Object.entries(adjInputs)) $("#" + idn).onchange = e =>
 $("#adj-flip").onchange = e => saveAdj({ flip: e.target.checked });
 $("#adj-complete").onchange = e => saveAdj({ complete: e.target.value });
 $("#adj-generate").onchange = e => saveAdj({ generate: e.target.value });
+$("#adj-desc").onchange = e => saveAdj({ desc: e.target.value.trim() });
+$("#adj-body").onchange = e => saveAdj({ body: e.target.value });
 $("#adj-variant").onclick = () => {
   const it = edItem(); if (!it) return;
   saveAdj({ variant: ((it.adj || {}).variant || 0) + 1 });

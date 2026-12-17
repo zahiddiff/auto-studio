@@ -95,11 +95,15 @@
         <div class="ai-box" id="gen-box">
           <div class="row"><label>AI draws the whole picture</label><input type="checkbox" name="ai_generate"></div>
           <p class="hint" id="generate-note"></p>
-          <div class="row"><label>Studio</label>
+          <div class="row"><label>Picture</label>
             <select name="gen_scene">
-              <option value="ai">AI-drawn studio room (most realistic)</option>
-              <option value="studio">The same fixed studio for every car</option>
+              <option value="new">New AI car, Encar angle (same model and colour)</option>
+              <option value="ai">Your real car, AI-drawn studio room</option>
+              <option value="studio">Your real car, fixed studio</option>
             </select></div>
+          <p class="hint">“New AI car” draws a new picture of the same model and colour from the front three-quarter angle,
+            like Encar, whatever the angle of the photo. It is <b>not a photo of the actual car</b>: condition, wheels, trim and
+            badges can differ. Give each car its name (or a description in the photo editor) so the AI knows the model.</p>
           <label class="stack-label">Prompt (the same for every car; leave empty for the built-in one)</label>
           <textarea name="gen_prompt" rows="3" maxlength="600"></textarea>
           <p class="hint">The AI paints a new studio photograph of each car from its photo: car, studio light, reflections and turntable in one picture, like a real studio shot. The car keeps its shape, angle and paint colour; your logo, watermark and plate badge are added sharp afterwards. Small details such as badges and trim can come out different, so these pictures are marked “AI-generated · check”. When this is on, AI Studio Lighting below is not needed and is skipped.</p>
@@ -251,6 +255,14 @@
           <option value="on">On for this photo</option>
           <option value="off">Off for this photo</option>
         </select></div>
+      <div class="row" id="row-desc"><label>Car for AI</label><input type="text" id="adj-desc" placeholder="e.g. silver 2019 Honda Civic coupe"></div>
+      <div class="row" id="row-body"><label>Body</label>
+        <select id="adj-body">
+          <option value="auto">Auto (from the name)</option>
+          <option value="sedan">Sedan</option><option value="coupe">Coupe</option><option value="hatchback">Hatchback</option>
+          <option value="wagon">Wagon / estate</option><option value="suv">SUV</option><option value="city">City car</option>
+          <option value="van">Van / minivan</option><option value="pickup">Pickup</option>
+        </select></div>
       <div class="row"><label>AI Complete</label>
         <select id="adj-complete">
           <option value="default">As in studio settings</option>
@@ -258,6 +270,7 @@
           <option value="off">Off for this photo</option>
         </select></div>
       <p class="hint" id="ed-light"></p>
+      <p class="warnbox" id="ed-new" style="display:none">⚠ This is a new AI picture of the same model and colour, not a photo of the actual car. Check the model looks right; tell customers the picture is an illustration.</p>
       <p class="warnbox" id="ed-generated" style="display:none">⚠ This picture was painted by AI from the photo. Check badges, wheels, lights and trim against the real car before publishing. If something looks wrong, try another AI version, or set AI Generate to “Off for this photo” to use the real photo instead.</p>
       <p class="warnbox" id="ed-completed" style="display:none">⚠ Part of this car was outside the photo and was drawn by AI. Check that it matches the real car before publishing. If something looks wrong, try another AI version, or set AI Complete to “Off for this photo”.</p>
       <button class="btn small" id="adj-variant" title="Run the AI again for this photo with a different random start. Takes a few minutes without a graphics card.">↻ Try another AI version</button>
