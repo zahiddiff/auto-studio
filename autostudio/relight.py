@@ -22,7 +22,7 @@ from PIL import Image, ImageFilter
 from . import library
 
 ITEM_ID = "iclight"
-METHOD = "m3"  # bump when the relighting method changes: cached results are then redone
+METHOD = "m4"  # bump when the relighting method changes: cached results are then redone
 BASE_DIR = "iclight/base"
 FC_FILE = "iclight/iclight_sd15_fc.safetensors"
 

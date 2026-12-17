@@ -58,24 +58,33 @@ def studio_light(car: Image.Image, strength: float = 0.6) -> Image.Image:
     def medians(sel):
         return np.array([np.median(rgb[..., c][sel]) for c in range(3)]) + 1e-3
     k = min(1.0, strength * 1.3)
-    # The light's colour is read from the car's darker parts (tyres, grille, trim, window
-    # interiors): a colour cast (orange street light, blue shade) tints them too, while
-    # coloured paint (a yellow or red car) leaves them neutral. Averaging the whole car
-    # instead would "correct" a yellow car to blue.
+    # The colour of the light is estimated three ways and the median is used, so one estimate
+    # fooled by the car itself can't win:
+    #  - the car's darker parts (tyres, grille, trim): a cast tints them, coloured paint doesn't;
+    #  - the near-neutral pixels (silver/white/black surfaces);
+    #  - the whole car (grey world): right for strong casts, wrong for a yellow or red car.
+    # Correction is mainly along warm/cool (orange street light, tungsten, blue shade); only a
+    # little green/magenta, which usually comes from reflected trees and grass, not the light.
     lum0 = rgb.mean(axis=2)
+    mx0, mn0 = rgb.max(axis=2), rgb.min(axis=2)
+    sat0 = (mx0 - mn0) / np.maximum(mx0, eps)
     lo, hi = np.percentile(lum0[m], [3, 35])
-    dark = m & (lum0 >= max(lo, 0.03)) & (lum0 <= hi)
-    if dark.sum() > 300:
-        gd = medians(dark)
-        g1 = np.clip(gd.mean() / gd, 0.5, 2.2)
+    sels = [m & (lum0 >= max(lo, 0.03)) & (lum0 <= hi),
+            m & (sat0 < 0.25) & (mx0 > 0.06) & (mx0 < 0.97),
+            m]
+    wc_axis = np.array([1.0, 0.0, -1.0]) / np.sqrt(2.0)
+    gm_axis = np.array([1.0, -2.0, 1.0]) / np.sqrt(6.0)
+    wcs, gms = [], []
+    for sel in sels:
+        if sel.sum() > 300:
+            g = np.log(np.clip((lambda md: md.mean() / md)(medians(sel)), 0.4, 2.5))
+            wcs.append(float(g @ wc_axis))
+            gms.append(float(g @ gm_axis))
+    if wcs:
+        wc = float(np.median(wcs))
+        gm = float(np.clip(np.median(gms), -0.08, 0.08))
+        g1 = np.exp(wc_axis * wc + gm_axis * gm)
         rgb = rgb * (1 + (g1 - 1) * k)[None, None, :]
-    mx, mn = rgb.max(axis=2), rgb.min(axis=2)
-    sat = (mx - mn) / np.maximum(mx, eps)
-    neutral = m & (sat < 0.2) & (mx > 0.06) & (mx < 0.97)
-    if neutral.sum() > 300:
-        nm = medians(neutral)
-        g2 = np.clip(nm.mean() / nm, 0.8, 1.25)
-        rgb = rgb * (1 + (g2 - 1) * k)[None, None, :]
 
     # ---- 2. flatten large-scale illumination (shadows) in log-luminance
     lum = np.clip(0.2126 * rgb[..., 0] + 0.7152 * rgb[..., 1] + 0.0722 * rgb[..., 2], eps, None)

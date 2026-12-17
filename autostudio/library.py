@@ -97,7 +97,7 @@ def status() -> dict:
             entry["restart_needed"] = st.get("restart_needed", False)
         out.append(entry)
     ready = all(e["status"] == "installed" for e in out if e["required"])
-    return {"items": out, "ready": ready, "gpu": gpu_providers()}
+    return {"items": out, "ready": ready, "gpu": gpu_providers(), "recommended": recommended_ids()}
 
 
 def _set(item_id: str, **kw) -> None:
@@ -254,6 +254,29 @@ def start_required() -> None:
             if it["required"] and not is_installed(it):
                 start(it["id"])
                 while _state.get(it["id"], {}).get("status") == "working":
+                    time.sleep(0.5)
+    threading.Thread(target=run_all, daemon=True).start()
+
+
+def recommended_ids() -> list[str]:
+    """Everything for the best pictures ("Full AI"): required items, the AI engine and models,
+    the best cut-out model and the more accurate car identification. The graphics-card plugin
+    only where it can help (Windows DirectX 12, or an NVIDIA card)."""
+    ids = [it["id"] for it in _items() if it["required"]]
+    ids += ["ai-lighting", "iclight", "inpaint", "birefnet-general", "clip-vit-l14"]
+    if platform.system() == "Windows" or nvidia_gpu():
+        ids.append("gpu-acceleration")
+    known = {it["id"] for it in _items()}
+    return [i for i in dict.fromkeys(ids) if i in known]
+
+
+def start_recommended() -> None:
+    def run_all():
+        for iid in recommended_ids():
+            it = get_item(iid)
+            if not is_installed(it):
+                start(iid)
+                while _state.get(iid, {}).get("status") == "working":
                     time.sleep(0.5)
     threading.Thread(target=run_all, daemon=True).start()
 

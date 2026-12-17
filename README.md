@@ -74,7 +74,7 @@ picture consistent across your whole stock, like a real studio.
 |---|---|---|
 | GPU | NVIDIA, 6 GB VRAM (GTX 1660 / RTX 2060) | NVIDIA RTX 3060 12 GB or better |
 | RAM | 16 GB | 16–32 GB |
-| Disk | +9 GB (both AI models + plugin) | SSD |
+| Disk | 15 GB free (everything) + space for photos | SSD |
 | Speed (estimated, not yet measured on a GPU) | about 15–30 s per photo | about 5–15 s per photo |
 
 Without an NVIDIA GPU, AI lighting also works on the CPU (12+ GB RAM), but it takes about 5–10 minutes per photo on Normal quality (about 2 minutes on Draft);
@@ -99,8 +99,10 @@ General on CPU (fine overnight).
 ./run.sh       # opens http://127.0.0.1:7865
 ```
 
-On first start, the **Download Library** opens: click **Download all required** (about 780 MB). Optional upgrades
-(BiRefNet, CLIP ViT-L/14, GPU plugin, AI Studio Lighting) can be added later from the same screen.
+On first start, the **Download Library** opens. Click **Download everything (best quality)**: it installs the
+required models, the AI engine (PyTorch), AI Studio Lighting, AI Complete, the best background-removal model and the
+more accurate car identification, about 12 GB in all. **Only the required** (about 780 MB) gives the basic studio
+without AI; the rest can be added later from the same screen.
 
 All data (models, photos, results, exports) lives in the `data/` folder next to the app. Set the
 `AUTOSTUDIO_DATA` environment variable to move it. The list of car names the AI can choose from is
