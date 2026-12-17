@@ -41,7 +41,8 @@ class StudioSettings:
     car_width: float = 0.74       # max car width, fraction of image width
     car_height: float = 0.50      # max car height, fraction of image height
     car_bottom: float = 0.85      # y of the tyres (fraction of height)
-    auto_tone: bool = True        # gently match car exposure to the studio
+    auto_tone: bool = True        # automatic lighting correction on/off
+    light_fix: float = 0.6        # strength of the lighting correction 0..1
     # brand / logo on the wall
     logo_mode: str = "text"       # "text" | "image" | "none"
     logo_file: str = ""           # file name inside data/brand
@@ -325,22 +326,11 @@ def _blur_f(a: np.ndarray, r: float) -> np.ndarray:
 
 
 def _auto_tone(car: Image.Image, strength: float, exposure: float) -> Image.Image:
-    rgb = np.asarray(car.convert("RGB"), np.float32)
-    a = np.asarray(car.getchannel("A"), np.float32) / 255
-    if strength > 0:
-        lum = rgb.mean(axis=2)
-        m = a > 0.5
-        if m.sum() > 100:
-            mean = float(lum[m].mean())
-            target_mean = 118.0
-            gain = np.clip(target_mean / max(mean, 1), 0.75, 1.35)
-            rgb = rgb * (1 + (gain - 1) * strength)
-            # slight cool neutralisation of strong colour casts (outdoor sun, sodium lights)
-            means = np.array([rgb[..., c][m].mean() for c in range(3)])
-            cast = means - means.mean()
-            rgb -= cast[None, None, :] * 0.35 * strength
-    if exposure:
-        rgb *= 2 ** (exposure * 0.8)
+    from .lightfix import studio_light
+    car = studio_light(car, strength)
+    if not exposure:
+        return car
+    rgb = np.asarray(car.convert("RGB"), np.float32) * 2 ** (exposure * 0.8)
     out = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
     out.putalpha(car.getchannel("A"))
     return out
@@ -403,7 +393,7 @@ def composite(scene: Image.Image, cutout: Image.Image, s: StudioSettings, adj: I
     W, H = scene.size
     g = floor_geometry(s, W, H)
     car = ImageOps.mirror(cutout) if adj.flip else cutout
-    car = _auto_tone(car, 0.6 if s.auto_tone else 0.0, adj.exposure)
+    car = _auto_tone(car, s.light_fix if s.auto_tone else 0.0, adj.exposure)
 
     # size: fit width, but never taller than the space above the floor line allows
     target_w = W * s.car_width * adj.scale
