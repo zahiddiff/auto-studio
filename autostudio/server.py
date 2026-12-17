@@ -92,18 +92,25 @@ def relight_status():
 
 @app.get("/api/watermark-preview")
 def watermark_preview(style: str = "pill"):
-    """Small preview of a watermark design on a piece of studio floor, with the current settings."""
-    from dataclasses import replace
-    s = replace(workspace.get_settings(), watermark_style=style, watermark_pos="br", watermark=True,
-                watermark_opacity=max(0.75, workspace.get_settings().watermark_opacity), watermark_size=1.0)
-    W, H = 560, 250
+    """Small preview of a watermark design on a piece of studio floor, with the current settings,
+    large and in the middle so the design can be seen."""
+    s = workspace.get_settings()
+    W, H = 360, 150
     top = np.linspace(0, 1, H)[:, None, None]
     bg = (np.array([214, 216, 220]) * (1 - top) + np.array([92, 96, 102]) * top) * np.ones((H, W, 1))
     canvas = Image.fromarray(bg.astype(np.uint8)).convert("RGBA")
-    studio.draw_watermark(canvas, replace(s, watermark_size=1.0 if style != "diagonal" else 0.55))
-    if style != "diagonal":
-        canvas = canvas.crop((W // 4, H // 3, W, H))
-    canvas.thumbnail((360, 160))
+    logo = studio.brand_logo(s) if style == "logo" else None
+    sub = s.watermark_sub or ("phone · website" if style == "contact" else "")
+    wm = logos.render_watermark(style, s.watermark_text or s.logo_text, sub, s.watermark_font,
+                                30 if style != "diagonal" else 34, logo)
+    if wm is not None:
+        if style == "diagonal":
+            wm = wm.rotate(18, resample=Image.BICUBIC, expand=True)
+            wm.putalpha(wm.getchannel("A").point(lambda v: int(v * 0.6)))
+        k = min(1.0, W * 0.86 / wm.width, H * 0.8 / wm.height)
+        if k < 1:
+            wm = wm.resize((max(1, int(wm.width * k)), max(1, int(wm.height * k))), Image.LANCZOS)
+        canvas.alpha_composite(wm, ((W - wm.width) // 2, (H - wm.height) // 2))
     buf = io.BytesIO()
     canvas.convert("RGB").save(buf, "JPEG", quality=88)
     return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
