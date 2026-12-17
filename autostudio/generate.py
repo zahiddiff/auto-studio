@@ -22,12 +22,14 @@ from .relight import BASE_DIR, device_name
 
 ITEM_ID = "controlnet-canny"
 CN_DIR = "controlnet-canny"
-METHOD = "g1"   # bump when the method changes: cached pictures are then redone
+METHOD = "g2"   # bump when the method changes: cached pictures are then redone
 
-PROMPT = ("professional automotive studio photograph of a car standing on a turntable in a car dealership "
-          "photo studio, light grey studio wall, dark grey glossy floor, soft even overhead studio lighting, "
+PROMPT = ("professional automotive studio photograph of a car standing in the middle of a large round turntable "
+          "in an empty car dealership photo studio, light grey studio wall, dark grey glossy floor, "
+          "soft even overhead studio lighting, "
           "clean glossy car paint with soft reflections, realistic, sharp focus, high detail, dslr photo")
-NEG_PROMPT = ("outdoor, trees, street, sky, people, text, watermark, logo, letters, deformed car, distorted, "
+NEG_PROMPT = ("outdoor, trees, street, sky, people, cables, wires, hoses, pipes, objects on the floor, "
+              "text, watermark, logo, letters, deformed car, distorted, "
               "melted, extra wheels, blurry, lowres, cartoon, drawing, painting, cgi, noise, grain, red brake calipers, "
               "coloured brake calipers")
 
@@ -145,8 +147,10 @@ def _size(W: int, H: int, long_side: int) -> tuple[int, int]:
 
 
 def generate(layout: Image.Image, prompt: str = "", strength: float = 0.7, control: float = 0.8,
-             quality: str = "normal", seed: int = 2024, progress=None) -> Image.Image:
-    """Paint a new studio photograph from the layout picture (car placed in the empty studio)."""
+             quality: str = "normal", seed: int = 2024, progress=None,
+             guide: Image.Image | None = None) -> Image.Image:
+    """Paint a new studio photograph from the layout picture (car placed in the empty studio).
+    guide: extra lines the AI must keep (white on black, e.g. the turntable's outline)."""
     import torch
     pipe = _load()["pipe"]
     W, H = layout.size
@@ -166,6 +170,9 @@ def generate(layout: Image.Image, prompt: str = "", strength: float = 0.7, contr
             init = init.filter(ImageFilter.MedianFilter(5))
         # edges always from the layout: the shape of the real car, not of an earlier AI pass
         edge = canny(layout.resize((w, h), Image.LANCZOS))
+        if guide is not None:
+            gl = np.asarray(guide.convert("L").resize((w, h), Image.LANCZOS)) > 40
+            edge = Image.fromarray(np.maximum(np.asarray(edge), (gl * 255).astype(np.uint8)[..., None]))
 
         def cb(p, i, t, kw):
             done[0] += 1
@@ -207,7 +214,7 @@ def _masked_blur(img: np.ndarray, m: np.ndarray, r: float) -> np.ndarray:
 
 
 def finish(gen: Image.Image, layout: Image.Image, final: Image.Image, car_alpha: Image.Image,
-           colour: float = 0.85) -> Image.Image:
+           colour: float = 0.85, scene: str = "ai") -> Image.Image:
     """Put the AI picture together with the studio:
     - the car keeps its real paint colour and brightness (taken from the real car at a coarse
       scale, so the AI's reflections and detail stay);
@@ -234,13 +241,22 @@ def finish(gen: Image.Image, layout: Image.Image, final: Image.Image, car_alpha:
     # 2. the AI picture around the car, the fixed studio further away
     reach = Image.fromarray((a > 0.3).astype(np.uint8) * 255)
     hug = np.asarray(reach.filter(ImageFilter.MaxFilter(int(W * 0.004) | 1)), np.float32) / 255
-    grown = reach.filter(ImageFilter.MaxFilter(int(W * 0.03) | 1))
-    near = np.asarray(grown, np.float32) / 255
-    # include the floor under and in front of the car (reflection, shadow)
-    shift = int(H * 0.10)
-    down = np.zeros_like(near)
-    for k in range(0, shift + 1, max(1, shift // 10)):
-        down[k:] = np.maximum(down[k:], near[:H - k] if k else near)
+    if scene == "ai":
+        out = g              # the AI's own studio room around the car
+    else:
+        out = _fixed_studio(g, lay, hug, W)
+
+    # 3. logo, watermark, plate badges on top
+    diff = np.abs(fin - lay).max(axis=2) > 6
+    grow = 5 if scene != "ai" else 3
+    dm = Image.fromarray(diff.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(grow)).filter(ImageFilter.GaussianBlur(1.0))
+    dm = (np.asarray(dm, np.float32) / 255)[..., None]
+    out = fin * dm + out * (1 - dm)
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+
+
+def _fixed_studio(g: np.ndarray, lay: np.ndarray, hug: np.ndarray, W: int) -> np.ndarray:
+    """The AI car on the app's fixed studio (the same wall and turntable in every photo)."""
     # the car is the AI's; the studio around it (wall, floor, the car's shadow and reflection) is
     # the fixed one, so there is no bright rim around the car and no patch on the floor
     w = _blur(hug, W * 0.004)
@@ -251,11 +267,14 @@ def finish(gen: Image.Image, layout: Image.Image, final: Image.Image, car_alpha:
     r2 = W * 0.04
     tone = np.stack([_blur(lay[..., c], r2) - _blur(g[..., c], r2) for c in range(3)], -1)
     g = g + tone * (1 - keep)[..., None]
-    out = g * w + lay * (1 - w)
+    return g * w + lay * (1 - w)
 
-    # 3. logo, watermark, plate badges on top
-    diff = np.abs(fin - lay).max(axis=2) > 6
-    dm = Image.fromarray(diff.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(1.2))
-    dm = (np.asarray(dm, np.float32) / 255)[..., None]
-    out = fin * dm + out * (1 - dm)
-    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+
+def turntable_guide(size: tuple[int, int], geom: dict) -> Image.Image:
+    """The turntable's outline as a line for the AI to keep."""
+    from PIL import ImageDraw
+    W, H = size
+    im = Image.new("L", (W, H), 0)
+    cx, cy, rx, ry = geom["cx"], geom["cy"], geom["rx"], geom["ry"]
+    ImageDraw.Draw(im).ellipse((cx - rx, cy - ry, cx + rx, cy + ry), outline=255, width=max(3, W // 300))
+    return im.convert("RGB")

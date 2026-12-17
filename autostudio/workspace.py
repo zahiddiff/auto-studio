@@ -343,7 +343,7 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
     final = studio.render(photo, mask, s, adj)
     v = _variant(it)
     h = hashlib.sha1(layout.resize((200, 120)).tobytes())
-    h.update(f"{generate.METHOD}|{s.ai_quality}|{s.gen_prompt}|{v}".encode())
+    h.update(f"{generate.METHOD}|{s.ai_quality}|{s.gen_prompt}|{s.gen_scene}|{v}".encode())
     key = h.hexdigest()
     f = GENERATED_DIR / f"{it['id']}.png"
     if f.exists() and it.get("gen_key") == key:
@@ -351,13 +351,17 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
     else:
         update(it["id"], status="generating", progress=0.0)
         _free_for("generate")
+        ai_room = s.gen_scene == "ai"
+        guide = (generate.turntable_guide(layout.size, studio.floor_geometry(s, *layout.size))
+                 if ai_room and s.turntable else None)
         gen = generate.generate(layout, prompt=s.gen_prompt, quality=s.ai_quality, seed=2024 + 1000 * v,
+                                strength=0.75 if ai_room else 0.6, guide=guide,
                                 progress=lambda x: update(it["id"], progress=round(x, 2)))
         GENERATED_DIR.mkdir(parents=True, exist_ok=True)
         gen.save(f)
         update(it["id"], gen_key=key)
     update(it["id"], ai_generated=True, status="rendering")
-    return generate.finish(gen, layout, final, layout.info["car_alpha"])
+    return generate.finish(gen, layout, final, layout.info["car_alpha"], scene=s.gen_scene)
 
 
 def _cut_only(item_id: str) -> None:

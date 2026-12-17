@@ -68,6 +68,7 @@ class StudioSettings:
     plate_use_logo: bool = False  # put the uploaded logo on the badge instead of text
     ai_generate: bool = True      # AI Generate: the AI draws the whole studio photo (when installed)
     gen_prompt: str = ""          # prompt for AI Generate, the same for every car ("" = built-in)
+    gen_scene: str = "ai"         # ai: the AI draws the studio room too | studio: the same fixed studio for every car
     ai_light: bool = True         # AI Studio Lighting (IC-Light), used when installed
     ai_scope: str = "all"         # all photos | auto: only badly lit photos (dark / colour cast)
     ai_complete: bool = True      # AI Complete: draw the cut-off part of a car (when installed)
