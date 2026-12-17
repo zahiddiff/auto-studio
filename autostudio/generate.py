@@ -28,7 +28,8 @@ PROMPT = ("professional automotive studio photograph of a car standing on a turn
           "photo studio, light grey studio wall, dark grey glossy floor, soft even overhead studio lighting, "
           "clean glossy car paint with soft reflections, realistic, sharp focus, high detail, dslr photo")
 NEG_PROMPT = ("outdoor, trees, street, sky, people, text, watermark, logo, letters, deformed car, distorted, "
-              "melted, extra wheels, blurry, lowres, cartoon, drawing, painting, cgi, noise, grain")
+              "melted, extra wheels, blurry, lowres, cartoon, drawing, painting, cgi, noise, grain, red brake calipers, "
+              "coloured brake calipers")
 
 _lock = threading.Lock()
 _pipes: dict = {}
@@ -240,8 +241,12 @@ def finish(gen: Image.Image, layout: Image.Image, final: Image.Image, car_alpha:
     down = np.zeros_like(near)
     for k in range(0, shift + 1, max(1, shift // 10)):
         down[k:] = np.maximum(down[k:], near[:H - k] if k else near)
-    w = _blur(np.maximum(near, down * 0.9), W * 0.025)
-    w = np.clip(w * 1.15, 0, 1)[..., None]
+    # beside and above the car the studio wall is used (the AI tends to paint a bright rim
+    # around the car there); on the floor under and in front of the car, the AI's shadow and
+    # reflection
+    floor = down * (np.arange(H)[:, None] > H * 0.5)
+    w = _blur(np.maximum(hug, floor * 0.9), W * 0.006)
+    w = np.clip(w * 1.1, 0, 1)[..., None]
     # the AI's wall and floor take the studio's tones (no bright glow around the car); its
     # shadow and reflection right under the car stay
     keep = _blur(np.maximum(hug, down * 0.7), W * 0.004)
