@@ -126,11 +126,18 @@ async function pollLibrary() {
     : `${need.length} required item(s) left to download (${fmtBytes(needBytes)}).`;
   $("#btn-continue").disabled = !lib.ready;
   $("#btn-dl-required").disabled = lib.ready || need.every(i => i.status === "working");
+  const rec = lib.items.filter(i => (lib.recommended || []).includes(i.id) && i.status !== "installed");
+  const PLUGIN_BYTES = { "ai-lighting": 2.5e9, "gpu-acceleration": 3e8 };
+  const recBytes = rec.reduce((a, i) => a + (i.kind === "plugin" ? (PLUGIN_BYTES[i.id] || 0) : i.size - (i.done || 0)), 0);
+  const allBtn = $("#btn-dl-all");
+  allBtn.disabled = !rec.length || rec.every(i => i.status === "working");
+  allBtn.textContent = rec.length ? `Download everything (best quality, about ${fmtBytes(recBytes)})` : "✓ Everything downloaded";
   $$("#tabs button").forEach(b => (b.disabled = !lib.ready && b.dataset.view !== "library"));
   const busy = lib.items.some(i => i.status === "working");
   clearTimeout(pollLibrary._t);
   if (busy || state.view === "library") pollLibrary._t = setTimeout(pollLibrary, busy ? 1000 : 4000);
 }
+$("#btn-dl-all").onclick = async () => { await api("/api/library/install-recommended", { method: "POST" }); setTimeout(pollLibrary, 300); };
 $("#btn-dl-required").onclick = async () => { await api("/api/library/install-required", { method: "POST" }); setTimeout(pollLibrary, 300); };
 $("#btn-continue").onclick = () => show("photos");
 

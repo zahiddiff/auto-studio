@@ -78,6 +78,12 @@ def library_status():
     return library.status()
 
 
+@app.post("/api/library/install-recommended")
+def library_install_recommended():
+    library.start_recommended()
+    return {"ok": True}
+
+
 @app.post("/api/library/install-required")
 def library_install_required():
     library.start_required()
