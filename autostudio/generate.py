@@ -51,7 +51,7 @@ def status() -> dict:
     elif not model_ok:
         note = "Download the 'AI Generate' model in the Download Library."
     elif relight.device_name() == "cpu":
-        note = "No supported graphics card found: generating takes about 8-10 minutes per photo on the CPU (Draft about 4-5)."
+        note = "No supported graphics card found: generating takes about 12-15 minutes per photo on the CPU (Draft about 6-9)."
     return {"ready": ready, "note": note}
 
 

@@ -299,7 +299,7 @@ $("#btn-generate").onclick = async () => {
   const box = el("div");
   box.append(el("p", "", `Generate ${n} studio picture(s) with the current studio settings${gen ? ", painted by AI Generate" : ai ? " and AI Studio Lighting" : ""}.`));
   if ((gen || ai) && rs.device === "cpu") box.append(el("div", "warnbox", gen
-    ? "No graphics card found: AI Generate takes about 8-10 minutes per photo on this PC (Draft about 4-5). You can leave it running overnight."
+    ? "No graphics card found: AI Generate takes about 12-15 minutes per photo on this PC (Draft about 6-9). You can leave it running overnight."
     : "No graphics card found: AI lighting takes about 5-10 minutes per photo on this PC (Normal quality; Draft is about 2). You can leave it running overnight."));
   const chk = el("label", "chk"); const cb = el("input"); cb.type = "checkbox";
   chk.append(cb, document.createTextNode("Redo AI lighting even for photos already lit")); if (ai) box.append(chk);

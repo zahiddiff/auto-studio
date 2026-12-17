@@ -93,8 +93,8 @@ picture, like a real studio; with AI Generate on, the car and everything around 
 | Disk | 15 GB free (everything) + space for photos | SSD |
 | Speed (estimated, not yet measured on a GPU) | about 15–30 s per photo | about 5–15 s per photo |
 
-Without an NVIDIA GPU, the AI also works on the CPU (12+ GB RAM), but slowly: AI Generate takes about 5–10 minutes
-per photo on Normal quality (about 4 minutes on Draft), measured on a 4-core CPU; AI lighting (used when AI Generate is
+Without an NVIDIA GPU, the AI also works on the CPU (12+ GB RAM), but slowly: AI Generate takes about 12–13 minutes
+per photo on Normal quality (about 6–9 minutes on Draft), measured on a 4-core CPU; AI lighting (used when AI Generate is
 off) takes about 5–10 minutes. 1,000 photos would take several days. AI Complete adds about 3–4 minutes per cut-off car on the CPU
 (roughly 5–15 s on an NVIDIA GPU, estimated). Apple Silicon Macs use the GPU through MPS (roughly 1 minute per photo; not measured).
 
@@ -126,6 +126,9 @@ All data (models, photos, results, exports) lives in the `data/` folder next to 
 `data/car_labels.txt`; add any model you sell.
 
 ## How to use
+
+Two illustrated PDF guides are in the `docs/` folder: **Auto_Studio_User_Guide.pdf** (step-by-step, for the
+dealership) and **Auto_Studio_How_It_Was_Made.pdf** (how the app works and how it was built).
 
 1. **Studio settings:** pick a style, type your dealership name and choose a logo design (or upload a logo),
    set the plate-badge colour, and turn on AI Studio Lighting if it is installed. The live preview shows the result.
