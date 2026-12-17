@@ -403,14 +403,8 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
 
 
 def _finish_scene(s) -> str:
-    """Whose room is around the car: the AI's own ("ai"), or the app's studio ("studio").
-    A patterned design (spotlight, light strips, wood, concrete) keeps the app's exact wall, so
-    every car gets the same room; the AI then only adds the car with its shadow and reflection."""
-    if s.gen_scene == "studio":
-        return "studio"
-    if s.gen_scene == "new" and getattr(s, "wall_style", "plain") != "plain":
-        return "studio"
-    return "ai"
+    """Whose room is around the car: the AI's own ("ai"), or the app's fixed studio ("studio")."""
+    return "studio" if s.gen_scene == "studio" else "ai"
 
 
 def _plate_quad(marked: Image.Image, car_alpha: Image.Image):
