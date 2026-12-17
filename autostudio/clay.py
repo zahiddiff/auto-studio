@@ -55,7 +55,12 @@ def _boxes(p: dict) -> list[tuple[str, list[np.ndarray]]]:
     L, W, H = p["L"], p["W"], p["H"]
     F, R = L / 2, -L / 2
     x = lambda f: F - f * L
-    low = [(F, 0.24), (F, p["hood"] - 0.10), (F - 0.05 * L, p["hood"]), (x(p["ws"]), p["belt"]),
+    # the nose (front 5% of the length) is drawn on its own, narrower at the front with bevelled
+    # corners like a real bumper: a square box corner sticks out past a real car's rounded nose and
+    # the AI paints the leftover as a dark slab beside the headlight
+    b = 0.05 * L
+    wn = W / 2 * 0.78
+    low = [(F - b, 0.24), (F - b, p["hood"]), (x(p["ws"]), p["belt"]),
            (x(p["rb"]), p["belt"]), (R + 0.03 * L, p["deck"]), (R, p["deck"] - 0.12), (R, 0.26)]
     cab = [(x(p["ws"]), p["belt"]), (x(p["rs"]), H), (x(p["re"]), H), (x(p["rb"]), p["belt"])]
     polys: list[tuple[str, list[np.ndarray]]] = []
@@ -69,10 +74,20 @@ def _boxes(p: dict) -> list[tuple[str, list[np.ndarray]]]:
         n = len(prof)
         for i in range(n):
             j = (i + 1) % n
-            polys.append((mat_bands[i] if isinstance(mat_bands, list) else mat_bands,
-                          [left[i], right[i], right[j], left[j]]))
+            mat = mat_bands[i] if isinstance(mat_bands, list) else mat_bands
+            if mat:
+                polys.append((mat, [left[i], right[i], right[j], left[j]]))
 
-    extrude(low, W / 2, "body", "body")
+    # (the body's front face is inside the nose: not drawn)
+    extrude(low, W / 2, "body", [None] + ["body"] * (len(low) - 1))
+    zf, zb = p["hood"] - 0.10, p["hood"]
+    nose = lambda xx, yy, zz: np.array([xx, yy, zz])
+    polys.append(("body", [nose(F, wn, 0.24), nose(F, -wn, 0.24), nose(F, -wn, zf), nose(F, wn, zf)]))
+    polys.append(("body", [nose(F, wn, zf), nose(F, -wn, zf), nose(F - b, -W / 2, zb), nose(F - b, W / 2, zb)]))
+    for side in (1, -1):
+        q = [nose(F, side * wn, 0.24), nose(F - b, side * W / 2, 0.24), nose(F - b, side * W / 2, zb),
+             nose(F, side * wn, zf)]
+        polys.append(("body", q if side > 0 else q[::-1]))
     # windshield, roof, rear window, (hidden bottom)
     # the roof narrower than the waist, as on a real car: a boxy cabin leaves square roof corners
     # that the AI does not always paint away
@@ -82,11 +97,11 @@ def _boxes(p: dict) -> list[tuple[str, list[np.ndarray]]]:
     fz0, fz1 = p["hood"] - 0.22, p["hood"] - 0.11
     fx = F + 0.01
     for side in (1, -1):
-        y0, y1 = side * W / 2 * 0.95, side * W / 2 * 0.55
+        y0, y1 = side * wn * 0.97, side * wn * 0.55
         polys.append(("lamp", [np.array([fx, y0, fz0]), np.array([fx, y1, fz0]),
                                np.array([fx, y1, fz1]), np.array([fx, y0, fz1])]))
-    polys.append(("grille", [np.array([fx, W / 2 * 0.45, 0.36]), np.array([fx, -W / 2 * 0.45, 0.36]),
-                             np.array([fx, -W / 2 * 0.45, fz0 - 0.04]), np.array([fx, W / 2 * 0.45, fz0 - 0.04])]))
+    polys.append(("grille", [np.array([fx, wn * 0.5, 0.36]), np.array([fx, -wn * 0.5, 0.36]),
+                             np.array([fx, -wn * 0.5, fz0 - 0.04]), np.array([fx, wn * 0.5, fz0 - 0.04])]))
     return polys
 
 

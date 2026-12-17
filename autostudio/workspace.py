@@ -372,6 +372,7 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
         gen = generate.generate(layout, prompt=prompt, quality=s.ai_quality, seed=2024 + 1000 * v,
                                 strength=generate.NEW_STRENGTH if new_car else 0.75 if ai_room else 0.6,
                                 control=generate.NEW_CONTROL if new_car else 0.8, guide=guide,
+                                loose_outline=layout.info["car_alpha"] if new_car else None,
                                 progress=lambda x: update(it["id"], progress=round(x, 2)))
         GENERATED_DIR.mkdir(parents=True, exist_ok=True)
         gen.save(f)
