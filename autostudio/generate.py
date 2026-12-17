@@ -28,7 +28,7 @@ PROMPT = ("professional automotive studio photograph of a car standing in the mi
           "in an empty car dealership photo studio, light grey studio wall, dark grey glossy floor, "
           "soft even overhead studio lighting, "
           "clean glossy car paint with soft reflections, realistic, sharp focus, high detail, dslr photo")
-NEG_PROMPT = ("outdoor, trees, street, sky, people, cables, wires, hoses, pipes, objects on the floor, "
+NEG_PROMPT = ("outdoor, trees, street, sky, people, cables, wires, hoses, pipes, antenna, objects on the floor, "
               "text, watermark, logo, letters, deformed car, distorted, "
               "melted, extra wheels, blurry, lowres, cartoon, drawing, painting, cgi, noise, grain, red brake calipers, "
               "coloured brake calipers")
@@ -278,3 +278,56 @@ def turntable_guide(size: tuple[int, int], geom: dict) -> Image.Image:
     cx, cy, rx, ry = geom["cx"], geom["cy"], geom["rx"], geom["ry"]
     ImageDraw.Draw(im).ellipse((cx - rx, cy - ry, cx + rx, cy + ry), outline=255, width=max(3, W // 300))
     return im.convert("RGB")
+
+
+# ----------------------------------------------------------------- new car (AI draws the car itself)
+
+NEW_STRENGTH = 0.85   # how much the AI repaints the clay model
+NEW_CONTROL = 0.55    # how closely it follows the clay model's lines
+NEW_PROMPT = ("professional automotive studio photograph of a {desc}, front three-quarter view, the whole car with all "
+              "four wheels, blank number plate, standing in the middle of a large round turntable in a bright car dealership "
+              "photo studio, "
+              "light grey studio wall, dark grey glossy floor, soft even overhead studio lighting, glossy paint, "
+              "realistic, sharp focus, high detail, dslr photo")
+
+def paint_colour(img: Image.Image, car_alpha: Image.Image) -> str:
+    """Name of the car's paint colour, read from the (colour-corrected) car pixels."""
+    x = np.asarray(img.convert("RGB"), np.float32)
+    a = np.asarray(car_alpha) > 230
+    px = x[a]
+    if len(px) < 500:
+        return ""
+    mx, mn = px.max(1), px.min(1)
+    lum = px.mean(1)
+    body = (lum > 30) & (mx < 245)
+    px, mx, mn, lum = px[body], mx[body], mn[body], lum[body]
+    sat = (mx - mn) / np.maximum(mx, 1)
+    col = sat > 0.28
+    if col.mean() > 0.30:
+        r, g, b = np.median(px[col], 0)
+        import colorsys
+        hue, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+        hue *= 360
+        if hue < 15 or hue >= 340:
+            return "dark red" if v < 0.45 else "red"
+        if hue < 40:
+            return "brown" if v < 0.5 else "orange"
+        if hue < 70:
+            return "yellow" if s > 0.55 else "gold"
+        if hue < 170:
+            return "dark green" if v < 0.45 else "green"
+        if hue < 255:
+            return "dark blue" if v < 0.45 else "blue"
+        return "purple"
+    # neutral paint: by brightness; slightly warm and dark reads as brown
+    warm = np.percentile(px[:, 0] - px[:, 2], 75)
+    m = float(np.median(lum))
+    if m > 175:
+        return "white"
+    if warm > 9 and m < 130:
+        return "dark brown"
+    if m > 120:
+        return "silver"
+    if m > 75:
+        return "grey"
+    return "black"

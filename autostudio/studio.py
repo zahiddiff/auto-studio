@@ -68,7 +68,8 @@ class StudioSettings:
     plate_use_logo: bool = False  # put the uploaded logo on the badge instead of text
     ai_generate: bool = True      # AI Generate: the AI draws the whole studio photo (when installed)
     gen_prompt: str = ""          # prompt for AI Generate, the same for every car ("" = built-in)
-    gen_scene: str = "ai"         # ai: the AI draws the studio room too | studio: the same fixed studio for every car
+    gen_scene: str = "new"        # new: a new AI picture of the same model and colour at the Encar angle |
+                                  # ai: the real car repainted in an AI-drawn room | studio: real car, fixed studio
     ai_light: bool = True         # AI Studio Lighting (IC-Light), used when installed
     ai_scope: str = "all"         # all photos | auto: only badly lit photos (dark / colour cast)
     ai_complete: bool = True      # AI Complete: draw the cut-off part of a car (when installed)
@@ -108,6 +109,8 @@ class ItemAdjust:
     ai: str = "default"      # AI lighting for this photo: default (studio setting) | on | off
     complete: str = "default"  # AI Complete for this photo: default | on | off
     generate: str = "default"  # AI Generate for this photo: default | on | off
+    desc: str = ""           # AI Generate "new car": the car for the AI, e.g. "silver 2019 Honda Civic coupe"
+    body: str = "auto"       # AI Generate "new car": body shape (auto from the name, sedan, suv, ...)
     variant: int = 0         # "Try another AI version": changes the AI's random start for this photo
     plates: list = field(default_factory=list)  # [[x0,y0,x1,y1]] in output fractions
 

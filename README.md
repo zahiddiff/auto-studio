@@ -16,15 +16,20 @@ number plate with your badge, and exports the pictures named by car.
 - **Your logo, many designs.** Upload a PNG logo, or type your dealership name and pick a design: Script,
   Underline, Box, Outline, Neon, Emblem or Minimal, with 10 fonts. Print it on the wall or mount it as a 3D sign.
   Optional watermark.
-- **AI Generate: the whole picture painted by AI.** With the AI models installed (on by default), the AI
-  paints a new studio photograph of every car from its photo: car, studio light, glossy reflections and turntable
-  in one picture, like a real studio shot. ControlNet edges keep the car's shape and angle, the real paint colour
-  is carried over, and the car stands in the middle of the turntable. Your logo, watermark and plate badge are
-  added sharp afterwards (AI garbles lettering), and the studio around the car stays the same for every photo.
-  Because the AI redraws the car, small details (badges, stripes, trim, the plate) can differ from the real car:
-  these pictures are marked **"AI-generated · check"**, and **↻ Try another AI version** or switching AI Generate
-  off for that photo gives a different result. One fixed prompt for all cars, editable in Studio settings.
-  Use the number-plate cover: AI turns plate text into nonsense letters.
+- **AI Generate: the whole picture painted by AI.** With the AI models installed (on by default). Three kinds of picture:
+  - **New AI car, Encar angle** (default): the AI draws a brand-new studio photograph of the same model and colour,
+    always from the front three-quarter angle and centred on the turntable, like Encar, whatever the angle of the
+    photo (even a head-on street photo). The pose comes from a 3-D clay model of the right body shape (sedan, coupe,
+    hatchback, wagon, SUV, city car, van, pickup); the model and colour come from the car's name and its photo, or
+    from the description you type in the photo editor. **This is not a photo of the actual car**: condition, wheels,
+    trim and badges can differ. These pictures are marked **"AI picture · not the real car"**; tell customers they
+    are illustrations and show the real photos too.
+  - **Your real car, AI-drawn studio room**: the AI repaints the actual car (same shape, angle and colour) in a
+    studio room it draws.
+  - **Your real car, fixed studio**: the AI repaints the actual car on the app's fixed studio.
+
+  Your logo and watermark are added sharp afterwards. **↻ Try another AI version** in the editor gives a different
+  result. One fixed prompt for all cars, editable in Studio settings.
 - **Bad roadside photos fixed.** Every car is colour-balanced and evenly lit like in a studio (shadows from trees,
   orange street light and dark photos are corrected). Optional **AI Studio Lighting** (IC-Light) re-lights the
   car with soft studio top light for the most realistic result.
@@ -148,6 +153,7 @@ autostudio/
   relight.py     AI Studio Lighting (IC-Light) with detail and colour transfer from the original
   complete.py    AI Complete: draws the cut-off part of a car (Stable Diffusion inpainting)
   generate.py    AI Generate: paints the whole studio photo (Stable Diffusion + ControlNet)
+  clay.py        3-D clay-model car at the Encar angle (the pose for "New AI car")
   logos.py       text-logo designs and fonts
   identify.py    car identification (CLIP zero-shot + memory of confirmed names)
   workspace.py   photo list, background job queue, export
