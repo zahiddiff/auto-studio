@@ -241,15 +241,13 @@ def finish(gen: Image.Image, layout: Image.Image, final: Image.Image, car_alpha:
     down = np.zeros_like(near)
     for k in range(0, shift + 1, max(1, shift // 10)):
         down[k:] = np.maximum(down[k:], near[:H - k] if k else near)
-    # beside and above the car the studio wall is used (the AI tends to paint a bright rim
-    # around the car there); on the floor under and in front of the car, the AI's shadow and
-    # reflection
-    floor = down * (np.arange(H)[:, None] > H * 0.5)
-    w = _blur(np.maximum(hug, floor * 0.9), W * 0.006)
+    # the car is the AI's; the studio around it (wall, floor, the car's shadow and reflection) is
+    # the fixed one, so there is no bright rim around the car and no patch on the floor
+    w = _blur(hug, W * 0.004)
     w = np.clip(w * 1.1, 0, 1)[..., None]
     # the AI's wall and floor take the studio's tones (no bright glow around the car); its
     # shadow and reflection right under the car stay
-    keep = _blur(np.maximum(hug, down * 0.7), W * 0.004)
+    keep = _blur(hug, W * 0.004)
     r2 = W * 0.04
     tone = np.stack([_blur(lay[..., c], r2) - _blur(g[..., c], r2) for c in range(3)], -1)
     g = g + tone * (1 - keep)[..., None]
