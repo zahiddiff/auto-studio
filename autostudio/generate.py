@@ -22,7 +22,7 @@ from .relight import BASE_DIR, device_name
 
 ITEM_ID = "controlnet-canny"
 CN_DIR = "controlnet-canny"
-METHOD = "g3"   # bump when the method changes: cached pictures are then redone
+METHOD = "g4"   # bump when the method changes: cached pictures are then redone
 
 PROMPT = ("professional automotive studio photograph of a car standing in the middle of a large round turntable "
           "in an empty car dealership photo studio, light grey studio wall, dark grey glossy floor, "
@@ -216,6 +216,74 @@ def _outline_band(alpha: Image.Image, w: int, h: int) -> np.ndarray:
     return band
 
 
+def remove_roof_aerial(img: Image.Image, car_mask: Image.Image) -> Image.Image:
+    """Paint out a thin aerial (or anything thin) sticking up above the roof of the AI car, with the
+    wall behind it. car_mask: the AI car cut out of img (white = car). Only thin things above the
+    roof line are touched; the car body, mirrors and the studio are left as they are."""
+    rgb = np.asarray(img.convert("RGB"), np.float32)
+    H, W = rgb.shape[:2]
+    m = np.asarray(car_mask.convert("L").resize((W, H), Image.BILINEAR)) > 128
+    if m.sum() < 100:
+        return img
+    r = max(3.0, W * 0.006)
+    # the car without its thin parts (opening): what stays is the body and the roof
+    body = _blur(_blur(m.astype(np.float32), r) > 0.97, r) > 0.03
+    cols = np.where(body.any(0))[0]
+    rows = np.where(body.any(1))[0]
+    if not len(cols):
+        return img
+    car_h = rows[-1] - rows[0]
+    top = np.where(body.any(0), body.argmax(0), H)            # roof line per column
+    near_body = _blur(body.astype(np.float32), 0.5 * r + 1) > 0.02  # roof edge and corners stay
+    yy = np.arange(H)[:, None]
+    x0, x1 = max(0, cols[0] - int(r * 3)), min(W, cols[-1] + int(r * 3))
+    roof = np.full(W, H)
+    roof[x0:x1] = top[x0:x1]
+    roof[roof >= H] = 0   # columns without the car: nothing to clean
+    # only over the roof itself, not the bonnet or the boot (where a spoiler is meant to be)
+    roof[roof > rows[0] + 0.15 * car_h] = 0
+    zone = (yy < roof[None, :]) & (yy >= roof[None, :] - int(0.35 * car_h)) & ~near_body
+    zone[:, :x0] = False
+    zone[:, x1:] = False
+    if not zone.any():
+        return img
+    # the wall at each point: the median of the same row around it, leaving out car pixels
+    k = int(max(15, W * 0.025)) | 1
+    pad = k // 2
+    ys, xs = np.where(zone)
+    y_lo, y_hi = ys.min(), ys.max() + 1
+    band = rgb[y_lo:y_hi].copy()
+    band[m[y_lo:y_hi]] = np.nan
+    bp = np.pad(band, ((0, 0), (pad, pad), (0, 0)), mode="edge")
+    win = np.lib.stride_tricks.sliding_window_view(bp, k, axis=1)       # h, W, 3, k
+    with np.errstate(all="ignore"):
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            wall = np.nanmedian(win, axis=-1)
+    wall = np.where(np.isnan(wall), rgb[y_lo:y_hi], wall)
+    diff = np.abs(rgb[y_lo:y_hi] - wall).max(-1)
+    z = zone[y_lo:y_hi]
+    # the aerial's foot on the roof: a narrow bump above the roof line of the columns around it
+    top_m = np.where(m.any(0), m.argmax(0), H).astype(np.float32)
+    kk = int(max(15, W * 0.02)) | 1
+    tp = np.pad(top_m, kk // 2, mode="edge")
+    smooth = np.median(np.lib.stride_tricks.sliding_window_view(tp, kk), axis=-1)
+    roofcol = np.zeros(W, bool)
+    roofcol[x0:x1] = roof[x0:x1] > 0
+    bump = m & (yy < smooth[None, :] - 1) & roofcol[None, :] & (yy >= smooth[None, :] - int(0.35 * car_h))
+    z = z | bump[y_lo:y_hi]
+    thin = z & ((diff > 14) | m[y_lo:y_hi])
+    if thin.sum() < 4:
+        return img
+    # then its faint, soft edges and tip next to it
+    thin = z & (thin | ((_blur(thin.astype(np.float32), 4.0) > 0.02) & (diff > 4)))
+    thin = (_blur(thin.astype(np.float32), 2.0) > 0.05) & z
+    out = rgb.copy()
+    out[y_lo:y_hi][thin] = wall[thin]
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+
+
 # ----------------------------------------------------------------- finish
 
 def _box1(a: np.ndarray, k: int, axis: int) -> np.ndarray:
@@ -314,10 +382,36 @@ def turntable_guide(size: tuple[int, int], geom: dict) -> Image.Image:
 NEW_STRENGTH = 0.85   # how much the AI repaints the clay model
 NEW_CONTROL = 0.55    # how closely it follows the clay model's lines
 NEW_PROMPT = ("professional automotive studio photograph of a {desc}, front three-quarter view, the whole car with all "
-              "four wheels, blank number plate, standing in the middle of a large round turntable in a bright car dealership "
-              "photo studio, "
-              "light grey studio wall, dark grey glossy floor, soft even overhead studio lighting, glossy paint, "
+              "four wheels, blank number plate, standing in the middle of a large round turntable in a {room}, "
+              "soft even overhead studio lighting, glossy paint, "
               "realistic, sharp focus, high detail, dslr photo")
+
+
+def room_words(s) -> str:
+    """The studio design in words for the AI (the default studio gives the original wording)."""
+    def lum_warm(hexc):
+        h = hexc.lstrip("#")
+        r, g_, b = (int(h[i:i + 2], 16) for i in (0, 2, 4)) if len(h) == 6 else (200, 200, 200)
+        return (r + g_ + b) / 3, r - b
+    wl, warm = lum_warm(s.wall)
+    fl, _ = lum_warm(s.floor)
+    floor = "black glossy floor" if fl < 60 else "dark grey glossy floor" if fl < 145 else "light grey glossy floor"
+    style = getattr(s, "wall_style", "plain")
+    if style == "slats":
+        wall = "warm wooden slat wall"
+    elif style == "concrete":
+        wall = "bare concrete wall"
+    elif style == "strips":
+        wall = "grey wall with vertical LED light strips"
+    elif style == "spot":
+        wall = "dark wall lit by a soft spotlight" if wl < 120 else "wall lit by a soft spotlight"
+    elif warm > 10 and wl > 100:
+        wall = "warm beige studio wall"
+    else:
+        wall = ("white studio wall" if wl > 238 else "light grey studio wall" if wl > 170
+                else "grey studio wall" if wl > 100 else "dark charcoal studio wall")
+    place = "bright car dealership photo studio" if wl > 170 and style != "spot" else "car dealership photo studio"
+    return f"{place}, {wall}, {floor}"
 
 def paint_colour(img: Image.Image, car_alpha: Image.Image) -> str:
     """Name of the car's paint colour, read from the (colour-corrected) car pixels."""

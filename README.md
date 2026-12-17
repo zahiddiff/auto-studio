@@ -11,11 +11,16 @@ number plate with your badge, and exports the pictures named by car.
 
 - **Download Library on first start.** The app downloads the AI models it needs (with progress, resume and
   checksum check), then works fully offline.
-- **Studio generator.** Wall, floor, turntable, contact shadows and reflection. Four presets (classic, bright,
-  dark, warm) plus custom colours, sizes (16:10, 4:3, 16:9, 1:1, 5:3) and car position.
+- **Studio generator.** Wall, floor, turntable, contact shadows and reflection. Nine ready-made studio designs
+  (Classic studio, White infinity, Showroom lights, Spotlight, Dark studio, Warm studio, Concrete loft, Wood panels,
+  Blue night) plus custom colours, wall looks, sizes (16:10, 4:3, 16:9, 1:1, 5:3) and car position.
+- **Studio editor.** In the live preview, drag the logo, the watermark, the wall / floor line and the turntable
+  with the mouse; drag a corner dot to resize the logo or watermark.
 - **Your logo, many designs.** Upload a PNG logo, or type your dealership name and pick a design: Script,
   Underline, Box, Outline, Neon, Emblem or Minimal, with 10 fonts. Print it on the wall or mount it as a 3D sign.
-  Optional watermark.
+- **Optional watermark with its own designs.** Pill, Text, Outline, Name + contact, Logo or faint Diagonal; any
+  corner or anywhere you drag it; a second line for a phone number or website; own font, size and opacity.
+- **Number-plate badge.** On AI pictures the dealer's badge is put on the number plate in perspective.
 - **AI Generate: the whole picture painted by AI.** With the AI models installed (on by default). Three kinds of picture:
   - **New AI car, Encar angle** (default): the AI draws a brand-new studio photograph of the same model and colour,
     always from the front three-quarter angle and centred on the turntable, like Encar, whatever the angle of the
@@ -130,8 +135,9 @@ All data (models, photos, results, exports) lives in the `data/` folder next to 
 Two illustrated PDF guides are in the `docs/` folder: **Auto_Studio_User_Guide.pdf** (step-by-step, for the
 dealership) and **Auto_Studio_How_It_Was_Made.pdf** (how the app works and how it was built).
 
-1. **Studio settings:** pick a style, type your dealership name and choose a logo design (or upload a logo),
-   set the plate-badge colour, and turn on AI Studio Lighting if it is installed. The live preview shows the result.
+1. **Studio settings:** pick a studio design, type your dealership name and choose a logo design (or upload a
+   logo), pick a watermark design (or turn it off) and set the plate-badge colour. In the live preview, drag the
+   logo, watermark, wall line and turntable where you want them.
 2. **Photos:** add photos or import a folder, then press **Generate all**.
 3. Select photos of one car → **Identify as one car** → check the suggestion → **Rename…**
 4. Click a photo to fine-tune size, position, brightness and straightness, mirror it, draw a plate cover, or

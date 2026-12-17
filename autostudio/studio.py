@@ -20,12 +20,29 @@ from .config import BRAND_DIR
 
 SIZES = {"4:3": (1600, 1200), "16:10": (1600, 1000), "16:9": (1920, 1080), "1:1": (1400, 1400), "5:3": (1600, 960)}
 
+# Ready-made studio designs. Each sets the room (walls, floor, lights) and where the logo hangs;
+# the dealer's own name, colours and watermark are kept.
 PRESETS = {
-    "classic": {"wall": "#e3e6e9", "floor": "#7c8086", "turntable": True, "gloss": 0.55},
-    "bright": {"wall": "#f3f4f5", "floor": "#b9bcc0", "turntable": True, "gloss": 0.40},
-    "dark": {"wall": "#3a3d42", "floor": "#24262a", "turntable": True, "gloss": 0.65},
-    "warm": {"wall": "#ebe6df", "floor": "#968d84", "turntable": True, "gloss": 0.45},
+    "classic": {"label": "Classic studio", "wall": "#e3e6e9", "floor": "#7c8086", "turntable": True, "gloss": 0.55,
+                "wall_style": "plain", "horizon": 0.60, "logo_x": 0.66, "logo_y": 0.17, "logo_w": 0.26, "logo_mount": "print"},
+    "bright": {"label": "White infinity", "wall": "#f3f4f5", "floor": "#c4c7cb", "turntable": True, "gloss": 0.40,
+               "wall_style": "plain", "horizon": 0.58, "logo_x": 0.50, "logo_y": 0.16, "logo_w": 0.24, "logo_mount": "print"},
+    "showroom": {"label": "Showroom lights", "wall": "#dfe2e6", "floor": "#6c7076", "turntable": True, "gloss": 0.60,
+                 "wall_style": "strips", "horizon": 0.60, "logo_x": 0.50, "logo_y": 0.15, "logo_w": 0.24, "logo_mount": "sign"},
+    "spotlight": {"label": "Spotlight", "wall": "#33363b", "floor": "#202226", "turntable": True, "gloss": 0.70,
+                  "wall_style": "spot", "horizon": 0.60, "logo_x": 0.50, "logo_y": 0.16, "logo_w": 0.24, "logo_mount": "sign"},
+    "dark": {"label": "Dark studio", "wall": "#3a3d42", "floor": "#24262a", "turntable": True, "gloss": 0.65,
+             "wall_style": "plain", "horizon": 0.60, "logo_x": 0.66, "logo_y": 0.17, "logo_w": 0.26, "logo_mount": "print"},
+    "warm": {"label": "Warm studio", "wall": "#ebe6df", "floor": "#968d84", "turntable": True, "gloss": 0.45,
+             "wall_style": "plain", "horizon": 0.60, "logo_x": 0.34, "logo_y": 0.17, "logo_w": 0.26, "logo_mount": "print"},
+    "concrete": {"label": "Concrete loft", "wall": "#b9b6b1", "floor": "#5d5b58", "turntable": False, "gloss": 0.35,
+                 "wall_style": "concrete", "horizon": 0.62, "logo_x": 0.30, "logo_y": 0.18, "logo_w": 0.26, "logo_mount": "sign"},
+    "wood": {"label": "Wood panels", "wall": "#a97d55", "floor": "#3e3b38", "turntable": True, "gloss": 0.50,
+             "wall_style": "slats", "horizon": 0.60, "logo_x": 0.50, "logo_y": 0.17, "logo_w": 0.26, "logo_mount": "sign"},
+    "night": {"label": "Blue night", "wall": "#1f2b3c", "floor": "#141a22", "turntable": True, "gloss": 0.75,
+              "wall_style": "spot", "horizon": 0.60, "logo_x": 0.50, "logo_y": 0.16, "logo_w": 0.24, "logo_mount": "print"},
 }
+WALL_STYLES = {"plain": "Plain", "spot": "Spotlight", "strips": "Light strips", "slats": "Wood slats", "concrete": "Concrete"}
 
 
 @dataclass
@@ -34,6 +51,7 @@ class StudioSettings:
     size: str = "16:10"
     wall: str = "#e3e6e9"
     floor: str = "#7c8086"
+    wall_style: str = "plain"     # see WALL_STYLES
     turntable: bool = True
     gloss: float = 0.55           # floor reflection strength 0..1
     shadow: float = 0.75          # contact-shadow strength 0..1
@@ -62,13 +80,21 @@ class StudioSettings:
     watermark: bool = True
     watermark_text: str = ""      # empty -> uses logo text
     watermark_opacity: float = 0.55
+    watermark_style: str = "pill"    # see logos.WATERMARK_STYLES
+    watermark_pos: str = "br"        # corner: br, bl, tr, tl, or custom (dragged in the studio editor)
+    watermark_x: float = 0.88        # custom position: centre, fraction of width
+    watermark_y: float = 0.92        # custom position: centre, fraction of height
+    watermark_size: float = 1.0      # 0.5 - 2
+    watermark_sub: str = ""          # second line: phone number or website
+    watermark_font: str = "montserrat"
     # licence-plate cover badge
     plate_color: str = "#d0202e"
     plate_text: str = ""          # empty -> uses logo text
     plate_use_logo: bool = False  # put the uploaded logo on the badge instead of text
     ai_generate: bool = True      # AI Generate: the AI draws the whole studio photo (when installed)
     gen_prompt: str = ""          # prompt for AI Generate, the same for every car ("" = built-in)
-    gen_scene: str = "new"        # new: a new AI picture of the same model and colour at the Encar angle |
+    gen_scene: str = "new"
+    gen_plate_badge: bool = True  # "New AI car": the dealer's badge on the number plate        # new: a new AI picture of the same model and colour at the Encar angle |
                                   # ai: the real car repainted in an AI-drawn room | studio: real car, fixed studio
     ai_light: bool = True         # AI Studio Lighting (IC-Light), used when installed
     ai_scope: str = "all"         # all photos | auto: only badly lit photos (dark / colour cast)
@@ -88,7 +114,7 @@ class StudioSettings:
         return asdict(self)
 
     def scene_key(self) -> str:
-        keys = ["size", "wall", "floor", "turntable", "gloss", "horizon", "logo_mode", "logo_file", "logo_text",
+        keys = ["size", "wall", "wall_style", "floor", "turntable", "gloss", "horizon", "logo_mode", "logo_file", "logo_text",
                 "logo_tagline", "logo_color", "tagline_color", "logo_x", "logo_y", "logo_w", "logo_style", "logo_font",
                 "tagline_font", "logo_mount"]
         logo_mtime = 0.0
@@ -180,6 +206,48 @@ def brand_logo(s: StudioSettings) -> Image.Image | None:
 
 # ----------------------------------------------------------------- scene
 
+def _wall_style(wall, style, wall_c, xx, yy, nx, W, H, hy):
+    """Extra look for the backdrop wall: spotlight, light strips, wood slats or concrete."""
+    lum = float(wall_c.mean())
+    vy = np.clip(yy / max(hy, 1), 0, 1.2)
+    if style == "spot":
+        # a soft pool of light behind the car, the rest of the room falls off into shadow
+        d = np.sqrt((nx / 0.75) ** 2 + ((vy - 0.92) / 0.75) ** 2)
+        pool = np.exp(-d ** 2 * 1.6)
+        gain = 0.55 + 0.95 * pool
+        wall = wall * gain[..., None] + (pool * 22)[..., None]
+    elif style == "strips":
+        # vertical LED light panels set into the wall
+        strips = np.zeros_like(nx)
+        for c in (-0.80, -0.40, 0.40, 0.80):
+            core = np.clip(1 - np.abs(nx - c) / 0.018, 0, 1)
+            glow = np.exp(-((nx - c) / 0.07) ** 2)
+            strips += core * 1.0 + glow * 0.22
+        top = np.clip((yy - H * 0.03) / (H * 0.02), 0, 1) * np.clip((hy * 0.93 - yy) / (H * 0.02), 0, 1)
+        wall = wall * (0.93 + 0.05 * vy)[..., None] + (strips * top * (255 - lum * 0.35) * 0.55)[..., None]
+    elif style == "slats":
+        # vertical wooden slats with dark gaps and grain
+        n = 46
+        ph = (xx / W * n) % 1.0
+        gap = np.clip(1 - np.abs(ph - 0.5) / 0.045, 0, 1)
+        col = np.floor(xx / W * n)
+        tone = 1 + (np.sin(col * 12.9898) * 43758.5453 % 1 - 0.5) * 0.10
+        grain = (_noise(H, W, 6, 7) - 0.5) * 0.10 + np.sin(yy / H * 90 + col * 3.1) * 0.015
+        wall = wall * (tone + grain - gap * 0.55)[..., None]
+    elif style == "concrete":
+        tex = (_noise(H, W, 4, 8) - 0.5) * 0.09 + (_noise(H, W, 40, 9) - 0.5) * 0.06
+        # formwork panel joints with small tie holes
+        px = (xx / (W / 4)) % 1
+        py = (yy / (hy / 2.2)) % 1
+        joint = np.clip(1 - np.minimum(np.minimum(px, 1 - px) * W / 4, np.minimum(py, 1 - py) * hy / 2.2) / 2.0, 0, 1)
+        holes = np.zeros_like(nx)
+        for fx in (0.15, 0.85):
+            for fy in (0.2, 0.8):
+                holes += np.clip(1 - np.sqrt((px - fx) ** 2 * (W / 4) ** 2 + (py - fy) ** 2 * (hy / 2.2) ** 2) / 5.0, 0, 1)
+        wall = wall * (1 + tex - joint * 0.12 - holes * 0.35)[..., None]
+    return wall
+
+
 def floor_geometry(s: StudioSettings, W: int, H: int) -> dict:
     hy = int(H * s.horizon)
     cy = int(H * (s.car_bottom - 0.035))
@@ -189,6 +257,24 @@ def floor_geometry(s: StudioSettings, W: int, H: int) -> dict:
 
 
 _scene_cache: dict[str, Image.Image] = {}
+
+
+def logo_box(s: StudioSettings, logo: Image.Image, W: int, H: int, hy: int):
+    """Where the logo goes on the wall: (x0, y0, width, height) in pixels."""
+    # size by the solid lettering, so a neon glow or sign padding does not make the text smaller
+    solid = logo.getchannel("A").point(lambda v: 255 if v > 150 else 0).getbbox()
+    core_w = (solid[2] - solid[0]) if solid else logo.width
+    lw = max(10, int(W * s.logo_w * logo.width / max(1, core_w)))
+    lh = max(1, int(logo.height * lw / logo.width))
+    if lh > hy * 0.6:
+        lh = int(hy * 0.6)
+        lw = int(logo.width * lh / logo.height)
+    lw = min(lw, W)
+    x0 = int(W * s.logo_x - lw / 2)
+    y0 = int(H * s.logo_y - lh / 2)
+    x0 = min(max(0, x0), W - lw)
+    y0 = min(max(0, y0), max(0, hy - lh))
+    return x0, y0, lw, lh
 
 
 def render_scene(s: StudioSettings) -> Image.Image:
@@ -214,6 +300,8 @@ def render_scene(s: StudioSettings) -> Image.Image:
     band = np.exp(-((yy - hy) / (H * 0.018)) ** 2)
     grime = (_noise(H, W, 14, 2) * 0.5 + _noise(H, W, 50, 3) * 0.5)
     wall -= (band * (grime - 0.3).clip(0, 1) * 26 * np.clip(wall_c.mean() / 220.0, 0.2, 1.0))[..., None]
+
+    wall = _wall_style(wall, s.wall_style, wall_c, xx, yy, nx, W, H, hy)
 
     # --- floor: glossy grey; lighter at the back (reflects the wall)
     fy = np.clip((yy - hy) / max(H - hy, 1), 0, 1)
@@ -254,19 +342,8 @@ def render_scene(s: StudioSettings) -> Image.Image:
     # --- logo on the wall (printed, or as a 3D sign casting a shadow)
     logo = brand_logo(s)
     if logo is not None:
-        # size by the solid lettering, so a neon glow or sign padding does not make the text smaller
-        solid = logo.getchannel("A").point(lambda v: 255 if v > 150 else 0).getbbox()
-        core_w = (solid[2] - solid[0]) if solid else logo.width
-        lw = max(10, int(W * s.logo_w * logo.width / max(1, core_w)))
-        lh = max(1, int(logo.height * lw / logo.width))
-        if lh > hy * 0.6:
-            lh = int(hy * 0.6)
-            lw = int(logo.width * lh / logo.height)
+        x0, y0, lw, lh = logo_box(s, logo, W, H, hy)
         logo = logo.resize((lw, lh), Image.LANCZOS)
-        x0 = int(W * s.logo_x - lw / 2)
-        y0 = int(H * s.logo_y - lh / 2)
-        x0 = min(max(0, x0), W - lw)
-        y0 = min(max(0, y0), max(0, hy - lh))
         glowing = s.logo_mode == "text" and s.logo_style == "neon"
         if s.logo_mount == "sign" and not glowing:
             from .logos import mount_as_sign
@@ -500,16 +577,7 @@ def composite(scene: Image.Image, cutout: Image.Image, s: StudioSettings, adj: I
 
     # ---- watermark
     if s.watermark:
-        wm_text = s.watermark_text or s.logo_text
-        if wm_text:
-            f = _font("bold", int(H * 0.045))
-            layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-            dr = ImageDraw.Draw(layer)
-            bb = dr.textbbox((0, 0), wm_text, font=f)
-            tx = W - (bb[2] - bb[0]) - int(W * 0.025) - bb[0]
-            ty = H - (bb[3] - bb[1]) - int(H * 0.03) - bb[1]
-            dr.text((tx, ty), wm_text, font=f, fill=(255, 255, 255, int(255 * s.watermark_opacity)))
-            canvas.alpha_composite(layer)
+        draw_watermark(canvas, s)
     out = canvas.convert("RGB")
     out.info["car_alpha"] = car_alpha     # where the car is (used by AI Generate)
     return out
@@ -550,6 +618,48 @@ def _paste_clipped(canvas: Image.Image, im: Image.Image, x: int, y: int) -> None
     canvas.alpha_composite(im.crop((sx0, sy0, sx1, sy1)), (x + sx0, y + sy0))
 
 
+def watermark_place(s: StudioSettings, W: int, H: int):
+    """The watermark picture (opacity applied) and its top-left corner, or None."""
+    from .logos import WATERMARK_STYLES, render_watermark
+    size = int(H * 0.038 * max(0.4, min(2.5, s.watermark_size)))
+    style = s.watermark_style if s.watermark_style in WATERMARK_STYLES else "pill"
+    logo = brand_logo(s) if style == "logo" else None
+    if style == "diagonal":
+        size = int(H * 0.11 * max(0.4, min(2.5, s.watermark_size)))
+    wm = render_watermark(style, s.watermark_text or s.logo_text, s.watermark_sub, s.watermark_font, size, logo)
+    if wm is None:
+        return None
+    op = max(0.05, min(1.0, s.watermark_opacity))
+    if style == "diagonal":
+        op *= 0.35
+        wm = wm.rotate(18, resample=Image.BICUBIC, expand=True)
+        if wm.width > W * 0.9:
+            k = W * 0.9 / wm.width
+            wm = wm.resize((max(1, int(wm.width * k)), max(1, int(wm.height * k))), Image.LANCZOS)
+    if s.watermark_pos == "custom":
+        x, y = int(W * s.watermark_x - wm.width / 2), int(H * s.watermark_y - wm.height / 2)
+    elif style == "diagonal":
+        x, y = (W - wm.width) // 2, int(H * 0.58 - wm.height / 2)
+    else:
+        mx, my = int(W * 0.022), int(H * 0.03)
+        pos = s.watermark_pos if s.watermark_pos in ("br", "bl", "tr", "tl") else "br"
+        x = W - wm.width - mx if pos[1] == "r" else mx
+        y = H - wm.height - my if pos[0] == "b" else my
+    x = min(max(0, x), max(0, W - wm.width))
+    y = min(max(0, y), max(0, H - wm.height))
+    a = wm.getchannel("A").point(lambda v: int(v * op))
+    wm.putalpha(a)
+    return wm, x, y
+
+
+def draw_watermark(canvas: Image.Image, s: StudioSettings) -> None:
+    """The watermark in its chosen design and place (or faintly across the picture)."""
+    placed = watermark_place(s, *canvas.size)
+    if placed:
+        wm, x, y = placed
+        canvas.alpha_composite(wm, (x, y))
+
+
 def draw_plate_badge(canvas: Image.Image, rect, s: StudioSettings) -> None:
     W, H = canvas.size
     x0, y0, x1, y1 = rect
@@ -558,6 +668,41 @@ def draw_plate_badge(canvas: Image.Image, rect, s: StudioSettings) -> None:
     bw, bh = x1 - x0, y1 - y0
     if bw < 6 or bh < 4:
         return
+    canvas.alpha_composite(plate_badge(bw, bh, s), (x0, y0))
+
+
+def _perspective_coeffs(dst, src):
+    """Coefficients for Image.transform(PERSPECTIVE): output point dst[i] samples input point src[i]."""
+    A, b = [], []
+    for (x, y), (u, v) in zip(dst, src):
+        A.append([x, y, 1, 0, 0, 0, -u * x, -u * y])
+        A.append([0, 0, 0, x, y, 1, -v * x, -v * y])
+        b += [u, v]
+    return np.linalg.solve(np.array(A, np.float64), np.array(b, np.float64)).tolist()
+
+
+def draw_plate_quad(img: Image.Image, quad, s: StudioSettings, grow: float = 1.15) -> Image.Image:
+    """The dealer's plate badge drawn in perspective over a number plate seen at an angle.
+    quad: the plate's corners in pixels (top-left, top-right, bottom-right, bottom-left); grow > 1
+    makes the badge a little larger so it fully covers the plate the AI painted there."""
+    q = np.array(quad, np.float64)
+    c = q.mean(0)
+    q = c + (q - c) * grow
+    top, bottom = np.linalg.norm(q[1] - q[0]), np.linalg.norm(q[2] - q[3])
+    left, right = np.linalg.norm(q[3] - q[0]), np.linalg.norm(q[2] - q[1])
+    bh = 160
+    bw = int(bh * max(top, bottom) / max(1.0, max(left, right)))
+    bw = int(np.clip(bw, bh * 2, bh * 6))
+    badge = plate_badge(bw, bh, s)
+    coeffs = _perspective_coeffs([tuple(p) for p in q], [(0, 0), (bw, 0), (bw, bh), (0, bh)])
+    warped = badge.transform(img.size, Image.PERSPECTIVE, coeffs, Image.BICUBIC)
+    out = img.convert("RGBA")
+    out.alpha_composite(warped)
+    return out.convert(img.mode) if img.mode != "RGBA" else out
+
+
+def plate_badge(bw: int, bh: int, s: StudioSettings) -> Image.Image:
+    """The plate badge (dealer name or logo) as a bw x bh RGBA picture."""
     badge = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
     dr = ImageDraw.Draw(badge)
     dr.rounded_rectangle((0, 0, bw - 1, bh - 1), radius=max(2, bh // 8), fill=s.plate_color,
@@ -582,7 +727,7 @@ def draw_plate_badge(canvas: Image.Image, rect, s: StudioSettings) -> None:
         k = min(bw * 0.85 / inner.width, bh * 0.75 / inner.height)
         inner = inner.resize((max(1, int(inner.width * k)), max(1, int(inner.height * k))), Image.LANCZOS)
         badge.alpha_composite(inner, ((bw - inner.width) // 2, (bh - inner.height) // 2))
-    canvas.alpha_composite(badge, (x0, y0))
+    return badge
 
 
 def render(photo: Image.Image, mask: Image.Image, s: StudioSettings, adj: ItemAdjust,

@@ -214,3 +214,75 @@ def mount_as_sign(logo: Image.Image, scale: float) -> tuple[Image.Image, Image.I
     out.alpha_composite(lit, (pad, pad))
     return shadow, out
 
+
+
+# ------------------------------------------------------------------ watermark (bottom corner)
+
+WATERMARK_STYLES = {
+    "pill": "Name on a dark rounded tag",
+    "text": "Plain white text",
+    "outline": "Hollow outlined letters",
+    "contact": "Name with phone or website",
+    "logo": "Small logo card",
+    "diagonal": "Faint name across the picture",
+}
+
+
+def render_watermark(style: str, name: str, sub: str, font_key: str, size: int,
+                     logo: Image.Image | None = None) -> Image.Image | None:
+    """The watermark as an RGBA picture at full strength (the studio applies the opacity).
+    size: the height of the name's letters in pixels. 'diagonal' is placed by the studio across the
+    picture; every other style goes in a corner."""
+    name = (name or "").strip()
+    sub = (sub or "").strip()
+    white = (255, 255, 255, 255)
+    if style == "logo":
+        if logo is None:
+            style = "pill"
+        else:
+            k = size * 2.2 / max(1, logo.height)
+            lg = logo.resize((max(1, int(logo.width * k)), max(1, int(logo.height * k))), Image.LANCZOS)
+            pad = int(size * 0.45)
+            card = Image.new("RGBA", (lg.width + 2 * pad, lg.height + 2 * pad), (0, 0, 0, 0))
+            ImageDraw.Draw(card).rounded_rectangle((0, 0, card.width - 1, card.height - 1), radius=pad,
+                                                   fill=(245, 246, 248, 215))
+            card.alpha_composite(lg, (pad, pad))
+            return card
+    if not name:
+        return None
+    f = font(font_key, size)
+    if style == "text":
+        return _shadowed(_text_img(name, f, white), size)
+    if style == "outline":
+        return _text_img(name, f, (0, 0, 0, 0), stroke=max(2, size // 11), stroke_fill=white)
+    if style == "contact":
+        parts = [(_text_img(name, f, white), "l")]
+        if sub:
+            line = Image.new("RGBA", (int(f.getlength(name)), max(1, size // 14)), white)
+            parts += [(line, "l"), (_text_img(sub, font("montserrat-light", int(size * 0.55)), white), "l")]
+        return _shadowed(_stack(parts, int(size * 0.18)), size)
+    if style == "diagonal":
+        return _text_img(name.upper(), font(font_key, size), white, spacing=0.12)
+    # pill: a dark translucent tag, the second line (if any) smaller below the name
+    parts = [(_text_img(name, f, white), "c")]
+    if sub:
+        parts.append((_text_img(sub, font("montserrat-light", int(size * 0.5)), (225, 228, 232, 255)), "c"))
+    body = _stack(parts, int(size * 0.15))
+    px, py = int(size * 0.6), int(size * 0.35)
+    tag = Image.new("RGBA", (body.width + 2 * px, body.height + 2 * py), (0, 0, 0, 0))
+    ImageDraw.Draw(tag).rounded_rectangle((0, 0, tag.width - 1, tag.height - 1), radius=min(tag.height // 2, size),
+                                          fill=(18, 20, 24, 170))
+    tag.alpha_composite(body, (px, py))
+    return tag
+
+
+def _shadowed(img: Image.Image, size: int) -> Image.Image:
+    """White text with a soft dark shadow, readable on a light wall or a dark floor."""
+    pad = max(2, size // 6)
+    out = Image.new("RGBA", (img.width + 2 * pad, img.height + 2 * pad), (0, 0, 0, 0))
+    sh = Image.new("RGBA", out.size, (0, 0, 0, 0))
+    a = img.getchannel("A").point(lambda v: v * 0.55)
+    sh.paste((0, 0, 0, 255), (pad + max(1, size // 25), pad + max(1, size // 25)), a)
+    out.alpha_composite(sh.filter(ImageFilter.GaussianBlur(max(1, size // 14))))
+    out.alpha_composite(img, (pad, pad))
+    return out

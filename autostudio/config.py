@@ -10,6 +10,8 @@ from pathlib import Path
 APP_NAME = "Auto Studio"
 APP_VERSION = "1.0.0"
 GITHUB_URL = "https://github.com/zahiddiff/auto-studio"
+AUTHOR_NAME = "zahiddiff"                      # shown with the GitHub logo in the sidebar
+AUTHOR_URL = "https://github.com/zahiddiff"
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 ASSETS_DIR = PACKAGE_DIR / "assets"
