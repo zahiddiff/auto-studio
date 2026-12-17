@@ -681,13 +681,22 @@ def _perspective_coeffs(dst, src):
     return np.linalg.solve(np.array(A, np.float64), np.array(b, np.float64)).tolist()
 
 
-def draw_plate_quad(img: Image.Image, quad, s: StudioSettings, grow: float = 1.15) -> Image.Image:
+def draw_plate_quad(img: Image.Image, quad, s: StudioSettings, grow: float = 1.15,
+                    grow_h: float = 1.4) -> Image.Image:
     """The dealer's plate badge drawn in perspective over a number plate seen at an angle.
-    quad: the plate's corners in pixels (top-left, top-right, bottom-right, bottom-left); grow > 1
-    makes the badge a little larger so it fully covers the plate the AI painted there."""
+    quad: the plate's corners in pixels (top-left, top-right, bottom-right, bottom-left); grow
+    (along the plate) and grow_h (up and down) > 1 make the badge a little larger, so it fully
+    covers the plate the AI painted there (the AI's plate is often a bit taller than planned)."""
     q = np.array(quad, np.float64)
     c = q.mean(0)
-    q = c + (q - c) * grow
+    u = (q[1] - q[0] + q[2] - q[3]) / 2          # along the plate
+    v = (q[3] - q[0] + q[2] - q[1]) / 2          # up and down the plate
+    M = np.stack([u, v], 1)
+    if abs(np.linalg.det(M)) > 1e-6:
+        ab = np.linalg.solve(M, (q - c).T).T     # each corner in plate directions
+        q = c + (ab * [grow, grow_h]) @ M.T
+    else:
+        q = c + (q - c) * grow
     top, bottom = np.linalg.norm(q[1] - q[0]), np.linalg.norm(q[2] - q[3])
     left, right = np.linalg.norm(q[3] - q[0]), np.linalg.norm(q[2] - q[1])
     bh = 160

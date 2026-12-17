@@ -104,12 +104,12 @@ def _boxes(p: dict) -> list[tuple[str, list[np.ndarray]]]:
         y0, y1 = side * wn * 0.97, side * wn * 0.55
         polys.append(("lamp", [np.array([fx, y0, fz0]), np.array([fx, y1, fz0]),
                                np.array([fx, y1, fz1]), np.array([fx, y0, fz1])]))
-    # grille above the number plate, the plate in the middle of the bumper (where the app puts the
-    # dealer's plate badge afterwards)
-    g0, g1 = 0.50, fz0 - 0.03
-    if g1 > g0 + 0.03:
-        polys.append(("grille", [np.array([fx, wn * 0.5, g0]), np.array([fx, -wn * 0.5, g0]),
-                                 np.array([fx, -wn * 0.5, g1]), np.array([fx, wn * 0.5, g1])]))
+    # a dark grille between the lights (without it, a bare front with light blocks is painted as
+    # flat white patches), and the number plate on it, in the middle of the bumper, where the app
+    # puts the dealer's plate badge afterwards
+    g0, g1 = 0.30, max(0.52, fz0 - 0.03)
+    polys.append(("grille", [np.array([fx, wn * 0.5, g0]), np.array([fx, -wn * 0.5, g0]),
+                             np.array([fx, -wn * 0.5, g1]), np.array([fx, wn * 0.5, g1])]))
     pw, pz0, pz1 = PLATE_W / 2, 0.33, 0.33 + PLATE_H
     polys.append(("plate", [np.array([fx + 0.005, pw, pz0]), np.array([fx + 0.005, -pw, pz0]),
                             np.array([fx + 0.005, -pw, pz1]), np.array([fx + 0.005, pw, pz1])]))
@@ -156,7 +156,7 @@ def render(body: str = "sedan", colour=(170, 172, 176), size: int = 1400, yaw: f
         xy = [proj(q)[0] for q in P]
         depth = float(np.mean([proj(q)[1] for q in P]))
         if mat in ("lamp", "grille", "plate"):
-            depth -= 100.0   # drawn on top of the front face
+            depth -= 100.0 if mat != "plate" else 101.0   # on top of the front face, the plate on the grille
         polys.append((depth, mat, shade, xy))
 
     # wheels: discs on the outside of each side, seen in perspective

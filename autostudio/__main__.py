@@ -10,6 +10,8 @@ import webbrowser
 def _free_port(preferred: int) -> int:
     for port in [preferred] + list(range(preferred + 1, preferred + 50)):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            # like the web server itself: a port left waiting by an app closed a moment ago is free
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 s.bind(("127.0.0.1", port))
                 return port

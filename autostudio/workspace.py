@@ -385,7 +385,13 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
         if new_car:
             try:   # no roof aerial: paint out anything thin the AI put above the roof
                 from . import segment
-                gen = generate.remove_roof_aerial(gen, segment.cutout_mask(gen, "isnet-general"))
+                # again on the cleaned picture: once the tall part is gone, its foot on the roof
+                # shows as a small bump and is painted out too
+                for _ in range(3):
+                    before = gen
+                    gen = generate.remove_roof_aerial(gen, segment.cutout_mask(gen, "isnet-general"))
+                    if gen is before:
+                        break
             except Exception as e:  # noqa: BLE001 - a clean-up step: keep the picture as it is
                 print(f"[generate] aerial clean-up skipped: {e}", flush=True)
         GENERATED_DIR.mkdir(parents=True, exist_ok=True)
