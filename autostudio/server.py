@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import io
+
+import numpy as np
 import platform
 import uuid
 from contextlib import asynccontextmanager
@@ -14,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
 from . import identify, library, logos, segment, studio, workspace
-from .config import APP_NAME, APP_VERSION, BRAND_DIR, EXPORTS_DIR, GITHUB_URL, OUTPUTS_DIR, STATIC_DIR
+from .config import APP_NAME, APP_VERSION, AUTHOR_NAME, AUTHOR_URL, BRAND_DIR, EXPORTS_DIR, GITHUB_URL, OUTPUTS_DIR, STATIC_DIR
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -37,11 +39,48 @@ def index():
 def info():
     return {
         "name": APP_NAME, "version": APP_VERSION, "github": GITHUB_URL,
+        "author": AUTHOR_NAME, "author_url": AUTHOR_URL,
         "os": platform.system(), "ram_gb": round(segment.total_ram_gb(), 1),
         "gpu": library.gpu_providers(), "presets": studio.PRESETS, "sizes": list(studio.SIZES),
         "identify_warning": identify.WARNING,
         "logo_styles": logos.STYLES, "fonts": {k: v[2] for k, v in logos.FONTS.items()},
+        "watermark_styles": logos.WATERMARK_STYLES, "wall_styles": studio.WALL_STYLES,
     }
+
+
+@app.get("/api/preset-preview")
+def preset_preview(name: str = "classic"):
+    """Small picture of a ready-made studio design, with the dealer's own logo."""
+    from dataclasses import replace
+    if name not in studio.PRESETS:
+        raise HTTPException(404)
+    p = {k: v for k, v in studio.PRESETS[name].items() if k in studio.StudioSettings.__dataclass_fields__}
+    img = studio.render_scene(replace(workspace.get_settings(), **p))
+    img.thumbnail((320, 220))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=85)
+    return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/studio-boxes")
+def studio_boxes():
+    """Where the movable parts of the studio are, as fractions of the picture (for the studio editor)."""
+    s = workspace.get_settings()
+    W, H = studio.SIZES.get(s.size, studio.SIZES["16:10"])
+    g = studio.floor_geometry(s, W, H)
+    out = {"horizon": g["hy"] / H, "car_bottom": s.car_bottom, "turntable": s.turntable,
+           "table": {"cx": g["cx"] / W, "cy": g["cy"] / H, "rx": g["rx"] / W, "ry": g["ry"] / H},
+           "logo": None, "watermark": None}
+    logo = studio.brand_logo(s)
+    if logo is not None:
+        x0, y0, lw, lh = studio.logo_box(s, logo, W, H, g["hy"])
+        out["logo"] = {"x": x0 / W, "y": y0 / H, "w": lw / W, "h": lh / H}
+    if s.watermark:
+        placed = studio.watermark_place(s, W, H)
+        if placed:
+            wm, x, y = placed
+            out["watermark"] = {"x": x / W, "y": y / H, "w": wm.width / W, "h": wm.height / H}
+    return out
 
 
 @app.get("/api/relight-status")
@@ -49,6 +88,25 @@ def relight_status():
     from . import complete, generate, relight
     return {**relight.status(), "complete": complete.status(), "default_prompt": complete.PROMPT,
             "generate": generate.status(), "generate_prompt": generate.PROMPT}
+
+
+@app.get("/api/watermark-preview")
+def watermark_preview(style: str = "pill"):
+    """Small preview of a watermark design on a piece of studio floor, with the current settings."""
+    from dataclasses import replace
+    s = replace(workspace.get_settings(), watermark_style=style, watermark_pos="br", watermark=True,
+                watermark_opacity=max(0.75, workspace.get_settings().watermark_opacity), watermark_size=1.0)
+    W, H = 560, 250
+    top = np.linspace(0, 1, H)[:, None, None]
+    bg = (np.array([214, 216, 220]) * (1 - top) + np.array([92, 96, 102]) * top) * np.ones((H, W, 1))
+    canvas = Image.fromarray(bg.astype(np.uint8)).convert("RGBA")
+    studio.draw_watermark(canvas, replace(s, watermark_size=1.0 if style != "diagonal" else 0.55))
+    if style != "diagonal":
+        canvas = canvas.crop((W // 4, H // 3, W, H))
+    canvas.thumbnail((360, 160))
+    buf = io.BytesIO()
+    canvas.convert("RGB").save(buf, "JPEG", quality=88)
+    return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/logo-preview")
@@ -179,6 +237,10 @@ def preview(item_id: str = ""):
         img = studio.render(photo, mask, s, studio.ItemAdjust.from_dict(it.get("adj")), relit=relit)
     else:
         img = studio.render_scene(s)
+        if s.watermark:
+            canvas = img.convert("RGBA")
+            studio.draw_watermark(canvas, s)
+            img = canvas.convert("RGB")
     img.thumbnail((1280, 1280))
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=85)

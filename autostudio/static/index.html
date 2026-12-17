@@ -7,18 +7,23 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header class="topbar">
+<aside class="sidebar">
   <div class="brand"><span class="brand-mark"></span>Auto Studio</div>
   <nav class="tabs" id="tabs">
-    <button data-view="photos">Photos</button>
-    <button data-view="settings">Studio settings</button>
-    <button data-view="library">Download Library</button>
+    <button data-view="photos"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 6h16v12H4zM4 15l4-4 4 4 3-3 5 5"/></svg><span>Photos</span></button>
+    <button data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span>Studio settings</span></button>
+    <button data-view="library"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 4v11M7 10l5 5 5-5M5 19h14"/></svg><span>Download Library</span></button>
   </nav>
-  <div class="top-right">
+  <div class="side-bottom">
     <span class="chip" id="hw-chip">…</span>
-    <a class="gh" id="gh-link" href="#" target="_blank" rel="noopener" title="Project on GitHub">GitHub ↗</a>
+    <a class="gh-card" id="gh-link" href="#" target="_blank" rel="noopener" title="GitHub profile">
+      <svg class="gh-logo" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span class="gh-text"><b id="gh-name">zahiddiff</b><small>GitHub</small></span>
+    </a>
+    <div class="side-ver">Auto Studio <span id="ver"></span> · <a id="gh-repo" href="#" target="_blank" rel="noopener">source</a></div>
   </div>
-</header>
+</aside>
+<div class="content">
 
 <main>
   <!-- ============ DOWNLOAD LIBRARY ============ -->
@@ -77,8 +82,10 @@
   <section class="view" id="view-settings">
     <div class="settings-layout">
       <form class="settings-panel" id="settings-form" onsubmit="return false">
-        <h3>Studio style</h3>
+        <h3>Studio design</h3>
+        <p class="hint">Pick a ready-made studio, then fine-tune it: drag the logo, watermark, wall line and turntable in the preview.</p>
         <div class="presets" id="presets"></div>
+        <div class="row"><label>Wall look</label><select name="wall_style" id="wall-styles"></select></div>
         <div class="row"><label>Picture size</label><select name="size" id="sizes"></select></div>
         <div class="row"><label>Wall colour</label><input type="color" name="wall"></div>
         <div class="row"><label>Floor colour</label><input type="color" name="floor"></div>
@@ -104,6 +111,9 @@
           <p class="hint">“New AI car” draws a new picture of the same model and colour from the front three-quarter angle,
             like Encar, whatever the angle of the photo. It is <b>not a photo of the actual car</b>: condition, wheels, trim and
             badges can differ. Give each car its name (or a description in the photo editor) so the AI knows the model.</p>
+<div class="row"><label>Dealer badge on the number plate</label><input type="checkbox" name="gen_plate_badge"></div>
+<p class="hint">“New AI car”: the AI cannot write a real plate, so your plate badge (Number-plate cover below) is put on
+the plate, in perspective. Roof aerials are removed automatically.</p>
           <label class="stack-label">Prompt (the same for every car; leave empty for the built-in one)</label>
           <textarea name="gen_prompt" rows="3" maxlength="600"></textarea>
           <p class="hint">The AI paints the whole studio photograph: car, studio light, reflections and turntable in one picture, like a real studio shot. With “Your real car” the car keeps its shape, angle and paint colour; your logo, watermark and plate badge are added sharp afterwards. Small details such as badges and trim can come out different, so these pictures are marked “AI-generated · check”. When this is on, AI Studio Lighting below is not needed and is skipped.</p>
@@ -170,9 +180,21 @@
         <div class="row"><label>Logo up ↕ down</label><input type="range" name="logo_y" min="0.05" max="0.5" step="0.01"></div>
         <div class="row"><label>Logo size</label><input type="range" name="logo_w" min="0.08" max="0.5" step="0.01"></div>
 
-        <h3>Watermark (bottom right)</h3>
+        <h3>Watermark</h3>
         <div class="row"><label>Show watermark</label><input type="checkbox" name="watermark"></div>
+        <div class="logo-styles wm-styles" id="wm-styles"></div>
         <div class="row"><label>Text</label><input type="text" name="watermark_text" placeholder="(same as logo name)" maxlength="40"></div>
+        <div class="row"><label>Second line</label><input type="text" name="watermark_sub" placeholder="phone or website (optional)" maxlength="40"></div>
+        <div class="row"><label>Font</label><select name="watermark_font" id="fonts-wm"></select></div>
+        <div class="row"><label>Place</label>
+          <select name="watermark_pos">
+            <option value="br">Bottom right</option>
+            <option value="bl">Bottom left</option>
+            <option value="tr">Top right</option>
+            <option value="tl">Top left</option>
+            <option value="custom">Where I drag it</option>
+          </select></div>
+        <div class="row"><label>Size</label><input type="range" name="watermark_size" min="0.5" max="2" step="0.05"></div>
         <div class="row"><label>Opacity</label><input type="range" name="watermark_opacity" min="0.1" max="1" step="0.05"></div>
 
         <h3>Number-plate cover</h3>
@@ -201,7 +223,11 @@
           <span>Live preview</span>
           <select id="preview-item"><option value="">Empty studio</option></select>
         </div>
-        <div class="preview-box"><img id="preview-img" alt="Studio preview"><div class="spinner" id="preview-spin"></div></div>
+        <div class="preview-box"><img id="preview-img" alt="Studio preview" draggable="false"><div class="studio-edit" id="studio-edit"></div><div class="spinner" id="preview-spin"></div></div>
+        <div class="editor-bar">
+          <label class="edit-check"><input type="checkbox" id="edit-toggle" checked> Studio editor</label>
+          <span class="hint">Drag the <b>logo</b>, the <b>watermark</b>, the <b>wall line</b> or the <b>turntable</b>. Drag a corner dot to resize.</span>
+        </div>
       </div>
     </div>
   </section>
@@ -301,7 +327,7 @@
 </div>
 
 <div class="toast" id="toast" hidden></div>
-<footer class="footer">Auto Studio <span id="ver"></span> · <a id="gh-foot" href="#" target="_blank" rel="noopener">github.com/zahiddiff/auto-studio</a></footer>
+</div>
 <script src="/static/app.js"></script>
 </body>
 </html>

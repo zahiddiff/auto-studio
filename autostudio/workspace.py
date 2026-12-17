@@ -347,15 +347,23 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
         desc, body, rgb = car_description(it, photo, mask, s)
         from . import clay
         c = clay.render(body, rgb, 1400)
+        marked = clay.render(body, rgb, 1400, plate_colour=clay.PLATE_MARK)
         photo, mask = c.convert("RGB"), c.getchannel("A")
         clean, s = replace(clean, auto_tone=False), replace(s, auto_tone=False)
         # plate covers etc. were for the photo; a little smaller, as the AI tends to draw the car larger
         adj = studio.ItemAdjust(scale=adj.scale * 0.9, dx=adj.dx, dy=adj.dy)
-        prompt = (s.gen_prompt or generate.NEW_PROMPT).replace("{desc}", desc)
+        prompt = (s.gen_prompt or generate.NEW_PROMPT).replace("{desc}", desc).replace("{room}", generate.room_words(s))
         update(it["id"], ai_desc=desc, ai_body=body)
     # the layout: the car placed in the empty studio, without logo, watermark or plate badges
     layout = studio.render(photo, mask, clean, replace(adj, plates=[]))
     final = studio.render(photo, mask, s, adj)
+    if new_car and s.gen_plate_badge:
+        # the dealer's badge on the number plate, in perspective, where the clay model has its plate
+        # (the AI paints its own plate there, with made-up letters)
+        quad = _plate_quad(studio.render(marked.convert("RGB"), mask, clean, replace(adj, plates=[])),
+                           layout.info["car_alpha"])
+        if quad is not None:
+            final = studio.draw_plate_quad(final, quad, s)
     v = _variant(it)
     h = hashlib.sha1(layout.resize((200, 120)).tobytes())
     h.update(f"{generate.METHOD}|{s.ai_quality}|{prompt}|{s.gen_scene}|{v}".encode())
@@ -374,12 +382,42 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
                                 control=generate.NEW_CONTROL if new_car else 0.8, guide=guide,
                                 loose_outline=layout.info["car_alpha"] if new_car else None,
                                 progress=lambda x: update(it["id"], progress=round(x, 2)))
+        if new_car:
+            try:   # no roof aerial: paint out anything thin the AI put above the roof
+                from . import segment
+                gen = generate.remove_roof_aerial(gen, segment.cutout_mask(gen, "isnet-general"))
+            except Exception as e:  # noqa: BLE001 - a clean-up step: keep the picture as it is
+                print(f"[generate] aerial clean-up skipped: {e}", flush=True)
         GENERATED_DIR.mkdir(parents=True, exist_ok=True)
         gen.save(f)
         update(it["id"], gen_key=key)
     update(it["id"], ai_generated=True, ai_new=new_car, status="rendering")
     return generate.finish(gen, layout, final, layout.info["car_alpha"], colour=0.0 if new_car else 0.85,
-                           scene="studio" if s.gen_scene == "studio" else "ai")
+                           scene=_finish_scene(s))
+
+
+def _finish_scene(s) -> str:
+    """Whose room is around the car: the AI's own ("ai"), or the app's studio ("studio").
+    A patterned design (spotlight, light strips, wood, concrete) keeps the app's exact wall, so
+    every car gets the same room; the AI then only adds the car with its shadow and reflection."""
+    if s.gen_scene == "studio":
+        return "studio"
+    if s.gen_scene == "new" and getattr(s, "wall_style", "plain") != "plain":
+        return "studio"
+    return "ai"
+
+
+def _plate_quad(marked: Image.Image, car_alpha: Image.Image):
+    """Corners (top-left, top-right, bottom-right, bottom-left) of the clay model's number plate in
+    the placed picture, found by its marker colour; None when it is not visible."""
+    a = np.asarray(marked.convert("RGB"), np.int16)
+    on = (a[..., 0] > 200) & (a[..., 1] < 90) & (a[..., 2] > 200) & (np.asarray(car_alpha) > 200)
+    ys, xs = np.where(on)
+    if len(xs) < 30:
+        return None
+    xl, xr = xs.min(), xs.max()
+    left, right = ys[xs <= xl + 1], ys[xs >= xr - 1]
+    return [(xl, left.min()), (xr + 1, right.min()), (xr + 1, right.max() + 1), (xl, left.max() + 1)]
 
 
 def car_description(it: dict, photo: Image.Image, mask: Image.Image, s: studio.StudioSettings) -> tuple[str, str, tuple]:

@@ -527,12 +527,21 @@ function fillForm(s) {
     else inp.value = v;
   }
   $$(".presets button").forEach(b => b.classList.toggle("on", b.dataset.preset === s.preset));
+  const pk = [s.logo_mode, s.logo_file, s.logo_text, s.logo_tagline, s.logo_style, s.logo_color, s.tagline_color, s.logo_font, s.tagline_font, s.size].join("|");
+  if (pk !== fillForm.presetKey) {
+    fillForm.presetKey = pk;
+    $$(".presets button").forEach(b => ($("img", b).src = `/api/preset-preview?name=${b.dataset.preset}&t=${Date.now()}`));
+  }
   $(".logo-text-fields").style.display = s.logo_mode === "text" ? "" : "none";
   $(".logo-image-fields").style.display = s.logo_mode === "image" ? "" : "none";
   if (s.logo_file) $("#logo-thumb").src = "/api/brand/logo?t=" + Date.now(); else $("#logo-thumb").removeAttribute("src");
   $$("#logo-styles button").forEach(b => {
     b.classList.toggle("on", b.dataset.style === s.logo_style);
     $("img", b).src = `/api/logo-preview?style=${b.dataset.style}&t=${Date.now()}`;
+  });
+  $$("#wm-styles button").forEach(b => {
+    b.classList.toggle("on", s.watermark && b.dataset.style === s.watermark_style);
+    $("img", b).src = `/api/watermark-preview?style=${b.dataset.style}&t=${Date.now()}`;
   });
   const names = { "birefnet-general": "BiRefNet General", "birefnet-lite": "BiRefNet Lite", "isnet-general": "ISNet" };
   $("#seg-in-use").textContent = s.seg_model_in_use ? `In use now: ${names[s.seg_model_in_use] || s.seg_model_in_use}` + (s.seg_model !== "auto" && s.seg_model !== s.seg_model_in_use ? " (the chosen model is not downloaded)" : "") : "";
@@ -573,13 +582,13 @@ async function loadSettings() {
   const done = state.items.filter(i => i.status === "done");
   for (const it of done.slice(0, 200)) { const o = el("option", "", it.name || it.source_name); o.value = it.id; sel.append(o); }
   sel.value = cur && done.some(i => i.id === cur) ? cur : (done[0]?.id || "");
-  updatePreview();
+  updatePreview(); loadBoxes();
 }
 let saveTimer;
 async function saveSettings(extra = {}) {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
-    try { state.settings = await api("/api/settings", { method: "PUT", json: { ...readForm(), ...extra } }); fillForm(state.settings); updatePreview(); }
+    try { state.settings = await api("/api/settings", { method: "PUT", json: { ...readForm(), ...extra } }); fillForm(state.settings); updatePreview(); loadBoxes(); }
     catch (e) { toast(e.message, true); }
   }, 250);
 }
@@ -595,10 +604,85 @@ function updatePreview() {
   probe.src = `/api/preview?item_id=${id}&t=${Date.now()}`;
 }
 $("#preview-item").onchange = updatePreview;
+/* ---------------------------------------------------------------- studio editor
+   Drag the logo, the watermark, the wall / floor line and the turntable in the live preview. */
+const studioEd = $("#studio-edit");
+let studioBoxes = null, studioDrag = null;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const pc = v => (v * 100).toFixed(3) + "%";
+async function loadBoxes() {
+  if (!$("#edit-toggle").checked) { studioEd.innerHTML = ""; return; }
+  try { studioBoxes = await api("/api/studio-boxes"); drawBoxes(); } catch { /* the preview still works without the editor */ }
+}
+function seBox(kind, b, label, resizable) {
+  const d = el("div", `se-box se-${kind}`); d.dataset.kind = kind;
+  Object.assign(d.style, { left: pc(b.x), top: pc(b.y), width: pc(b.w), height: pc(b.h) });
+  d.append(el("span", "se-tag", label));
+  if (resizable) { const h = el("i", "se-handle"); h.dataset.resize = "1"; d.append(h); }
+  return d;
+}
+function drawBoxes() {
+  studioEd.innerHTML = "";
+  const B = studioBoxes;
+  if (!B || !$("#edit-toggle").checked) return;
+  const t = B.table;
+  const floor = seBox("floor", { x: t.cx - t.rx, y: t.cy - t.ry, w: 2 * t.rx, h: 2 * t.ry }, B.turntable ? "Turntable ↕" : "Floor ↕", false);
+  if (!B.turntable) floor.classList.add("flat");
+  const hz = el("div", "se-line"); hz.dataset.kind = "horizon"; hz.style.top = pc(B.horizon);
+  hz.append(el("span", "se-tag", "Wall / floor line ↕"));
+  studioEd.append(floor, hz);
+  if (B.logo) studioEd.append(seBox("logo", B.logo, "Logo", true));
+  if (B.watermark) studioEd.append(seBox("watermark", B.watermark, "Watermark", true));
+}
+studioEd.addEventListener("pointerdown", e => {
+  const node = e.target.closest("[data-kind]");
+  if (!node || !studioBoxes) return;
+  e.preventDefault();
+  node.setPointerCapture(e.pointerId);
+  const r = studioEd.getBoundingClientRect(), kind = node.dataset.kind;
+  const B = studioBoxes, t = B.table;
+  const start = kind === "logo" ? B.logo : kind === "watermark" ? B.watermark
+    : kind === "floor" ? { x: t.cx - t.rx, y: t.cy - t.ry, w: 2 * t.rx, h: 2 * t.ry } : { x: 0, y: B.horizon, w: 1, h: 0 };
+  studioDrag = { node, kind, r, sx: e.clientX, sy: e.clientY, start: { ...start }, now: { ...start }, resize: !!e.target.dataset.resize };
+  node.classList.add("drag");
+});
+studioEd.addEventListener("pointermove", e => {
+  const D = studioDrag; if (!D) return;
+  const dx = (e.clientX - D.sx) / D.r.width, dy = (e.clientY - D.sy) / D.r.height, s0 = D.start, n = D.now;
+  if (D.kind === "horizon") { n.y = clamp(s0.y + dy, 0.4, 0.8); D.node.style.top = pc(n.y); return; }
+  if (D.kind === "floor") { n.y = clamp(s0.y + dy, 0.3, 0.99 - s0.h); D.node.style.top = pc(n.y); return; }
+  if (D.resize) {
+    n.w = clamp(s0.w + dx, 0.03, 0.95); n.h = s0.h * n.w / s0.w;
+    D.node.style.width = pc(n.w); D.node.style.height = pc(n.h);
+  } else {
+    n.x = clamp(s0.x + dx, 0, 1 - s0.w); n.y = clamp(s0.y + dy, 0, 1 - s0.h);
+    D.node.style.left = pc(n.x); D.node.style.top = pc(n.y);
+  }
+});
+function endDrag() {
+  const D = studioDrag; if (!D) return;
+  studioDrag = null; D.node.classList.remove("drag");
+  const s = state.settings, s0 = D.start, n = D.now;
+  if (Math.abs(n.x - s0.x) < 1e-4 && Math.abs(n.y - s0.y) < 1e-4 && Math.abs(n.w - s0.w) < 1e-4) return;
+  const cx = n.x + n.w / 2, cy = n.y + n.h / 2;
+  let ch = {};
+  if (D.kind === "horizon") ch = { horizon: +n.y.toFixed(3) };
+  else if (D.kind === "floor") ch = { car_bottom: +clamp(s.car_bottom + (n.y - s0.y), 0.7, 0.95).toFixed(3) };
+  else if (D.kind === "logo") ch = { logo_x: +clamp(cx, 0.1, 0.9).toFixed(3), logo_y: +clamp(cy, 0.05, 0.5).toFixed(3),
+    logo_w: +clamp(s.logo_w * n.w / s0.w, 0.08, 0.5).toFixed(3) };
+  else if (D.kind === "watermark") ch = { watermark: true, watermark_pos: "custom", watermark_x: +cx.toFixed(3), watermark_y: +cy.toFixed(3),
+    watermark_size: +clamp(s.watermark_size * n.w / s0.w, 0.5, 2).toFixed(2) };
+  for (const [k, v] of Object.entries(ch)) { const inp = form.querySelector(`[name="${k}"]`); if (inp && inp.type !== "checkbox") inp.value = v; }
+  saveSettings(ch);
+}
+studioEd.addEventListener("pointerup", endDrag);
+studioEd.addEventListener("pointercancel", endDrag);
+$("#edit-toggle").onchange = loadBoxes;
+
 $("#logo-file").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   const fd = new FormData(); fd.append("file", f, f.name);
-  try { state.settings = await api("/api/brand/logo", { method: "POST", body: fd }); fillForm(state.settings); updatePreview(); toast("Logo uploaded"); }
+  try { state.settings = await api("/api/brand/logo", { method: "POST", body: fd }); fillForm(state.settings); updatePreview(); loadBoxes(); toast("Logo uploaded"); }
   catch (err) { toast(err.message, true); }
   e.target.value = "";
 };
@@ -616,12 +700,20 @@ $("#btn-recut").onclick = async () => {
   try { state.info = await api("/api/info"); } catch (e) { toast("Cannot reach the Auto Studio server: " + e.message, true); return; }
   const info = state.info;
   $("#ver").textContent = "v" + info.version;
-  $("#gh-link").href = info.github; $("#gh-foot").href = info.github;
+  $("#gh-link").href = info.author_url || info.github; $("#gh-repo").href = info.github;
+  $("#gh-name").textContent = info.author || "GitHub";
   $("#hw-chip").textContent = info.gpu.length ? "GPU: " + info.gpu[0].replace("ExecutionProvider", "") : `CPU mode · ${info.ram_gb} GB RAM`;
   $("#hw-chip").className = "chip" + (info.gpu.length ? " ok" : "");
   $("#sizes").innerHTML = info.sizes.map(s => `<option value="${s}">${s}</option>`).join("");
   const fontOpts = Object.entries(info.fonts).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
-  $("#fonts-main").innerHTML = fontOpts; $("#fonts-tag").innerHTML = fontOpts;
+  $("#fonts-main").innerHTML = fontOpts; $("#fonts-tag").innerHTML = fontOpts; $("#fonts-wm").innerHTML = fontOpts;
+  const ws = $("#wm-styles");
+  for (const [k, label] of Object.entries(info.watermark_styles || {})) {
+    const b = el("button"); b.type = "button"; b.dataset.style = k;
+    const im = el("img"); im.alt = label; b.append(im, el("span", "", label));
+    b.onclick = () => saveSettings({ watermark_style: k, watermark: true });
+    ws.append(b);
+  }
   const ls = $("#logo-styles");
   for (const [k, label] of Object.entries(info.logo_styles)) {
     const b = el("button"); b.type = "button"; b.dataset.style = k;
@@ -632,11 +724,15 @@ $("#btn-recut").onclick = async () => {
   $$("#logo-pos button").forEach(b => (b.onclick = () => saveSettings({ logo_x: +b.dataset.x, logo_y: +b.dataset.y })));
   const pre = $("#presets");
   for (const [name, p] of Object.entries(info.presets)) {
-    const b = el("button"); b.type = "button"; b.dataset.preset = name;
-    const sw = el("div", "sw"); sw.style.background = `linear-gradient(${p.wall} 55%, ${p.floor} 55%)`;
-    b.append(sw, el("span", "", name));
+    const b = el("button"); b.type = "button"; b.dataset.preset = name; b.title = p.label || name;
+    const im = el("img"); im.alt = p.label || name;
+    b.append(im, el("span", "", p.label || name));
     b.onclick = () => saveSettings({ preset: name, apply_preset: true });
     pre.append(b);
+  }
+  const wallSel = $("#wall-styles");
+  for (const [k, label] of Object.entries(info.wall_styles || {})) {
+    const o = el("option", "", label); o.value = k; wallSel.append(o);
   }
   await pollLibrary();
   const want = location.hash.slice(1);

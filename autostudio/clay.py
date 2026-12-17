@@ -42,6 +42,10 @@ KEYWORDS = [
 ]
 
 
+PLATE_W, PLATE_H = 0.50, 0.12   # front number plate (m)
+PLATE_MARK = (255, 0, 255)       # plate colour for finding the plate in the placed picture
+
+
 def body_from_name(name: str) -> str:
     n = f" {(name or '').lower()} "
     for body, words in KEYWORDS:
@@ -100,14 +104,22 @@ def _boxes(p: dict) -> list[tuple[str, list[np.ndarray]]]:
         y0, y1 = side * wn * 0.97, side * wn * 0.55
         polys.append(("lamp", [np.array([fx, y0, fz0]), np.array([fx, y1, fz0]),
                                np.array([fx, y1, fz1]), np.array([fx, y0, fz1])]))
-    polys.append(("grille", [np.array([fx, wn * 0.5, 0.36]), np.array([fx, -wn * 0.5, 0.36]),
-                             np.array([fx, -wn * 0.5, fz0 - 0.04]), np.array([fx, wn * 0.5, fz0 - 0.04])]))
+    # grille above the number plate, the plate in the middle of the bumper (where the app puts the
+    # dealer's plate badge afterwards)
+    g0, g1 = 0.50, fz0 - 0.03
+    if g1 > g0 + 0.03:
+        polys.append(("grille", [np.array([fx, wn * 0.5, g0]), np.array([fx, -wn * 0.5, g0]),
+                                 np.array([fx, -wn * 0.5, g1]), np.array([fx, wn * 0.5, g1])]))
+    pw, pz0, pz1 = PLATE_W / 2, 0.33, 0.33 + PLATE_H
+    polys.append(("plate", [np.array([fx + 0.005, pw, pz0]), np.array([fx + 0.005, -pw, pz0]),
+                            np.array([fx + 0.005, -pw, pz1]), np.array([fx + 0.005, pw, pz1])]))
     return polys
 
 
 def render(body: str = "sedan", colour=(170, 172, 176), size: int = 1400, yaw: float = 38.0,
-           cam_height: float = 1.25, distance: float = 8.5) -> Image.Image:
-    """The clay car as an RGBA picture (transparent around it), front toward the left."""
+           cam_height: float = 1.25, distance: float = 8.5, plate_colour=(232, 233, 235)) -> Image.Image:
+    """The clay car as an RGBA picture (transparent around it), front toward the left.
+    plate_colour=PLATE_MARK gives the same picture with the plate in a marker colour."""
     p = BODIES.get(body, BODIES["sedan"])
     th = math.radians(yaw)
     cam = np.array([distance * math.cos(th), distance * math.sin(th), cam_height])
@@ -134,7 +146,7 @@ def render(body: str = "sedan", colour=(170, 172, 176), size: int = 1400, yaw: f
         n = n / max(1e-9, np.linalg.norm(n))
         if n @ (c - np.array([0, 0, c[2]])) < 0 and abs(n[2]) < 0.99:
             n = -n  # outward
-        if mat in ("lamp", "grille"):
+        if mat in ("lamp", "grille", "plate"):
             n = np.array([1.0, 0.0, 0.0])   # on the front face
         if n @ (cam - c) <= 0:
             continue  # facing away
@@ -143,7 +155,7 @@ def render(body: str = "sedan", colour=(170, 172, 176), size: int = 1400, yaw: f
         shade = 0.45 + 0.55 * max(0.0, float(n @ light))
         xy = [proj(q)[0] for q in P]
         depth = float(np.mean([proj(q)[1] for q in P]))
-        if mat in ("lamp", "grille"):
+        if mat in ("lamp", "grille", "plate"):
             depth -= 100.0   # drawn on top of the front face
         polys.append((depth, mat, shade, xy))
 
@@ -171,7 +183,8 @@ def render(body: str = "sedan", colour=(170, 172, 176), size: int = 1400, yaw: f
     col = np.array(colour, np.float32)
     mats = {"body": col, "roof": col, "glass": np.array([38, 44, 54], np.float32),
             "tyre": np.array([24, 24, 26], np.float32), "rim": np.array([150, 152, 158], np.float32),
-            "lamp": np.array([225, 230, 235], np.float32), "grille": np.array([30, 31, 34], np.float32)}
+            "lamp": np.array([225, 230, 235], np.float32), "grille": np.array([30, 31, 34], np.float32),
+            "plate": np.array(plate_colour, np.float32)}
     for depth, mat, shade, xy in sorted(polys, key=lambda t: -t[0]):
         c = np.clip(mats[mat] * (shade if mat in ("body", "roof", "glass") else 1.0), 0, 255).astype(int)
         pts = [tuple(((q - lo) * k + 10).tolist()) for q in xy]
