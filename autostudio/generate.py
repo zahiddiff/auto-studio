@@ -22,7 +22,7 @@ from .relight import BASE_DIR, device_name
 
 ITEM_ID = "controlnet-canny"
 CN_DIR = "controlnet-canny"
-METHOD = "g2"   # bump when the method changes: cached pictures are then redone
+METHOD = "g3"   # bump when the method changes: cached pictures are then redone
 
 PROMPT = ("professional automotive studio photograph of a car standing in the middle of a large round turntable "
           "in an empty car dealership photo studio, light grey studio wall, dark grey glossy floor, "
@@ -148,9 +148,13 @@ def _size(W: int, H: int, long_side: int) -> tuple[int, int]:
 
 def generate(layout: Image.Image, prompt: str = "", strength: float = 0.7, control: float = 0.8,
              quality: str = "normal", seed: int = 2024, progress=None,
-             guide: Image.Image | None = None) -> Image.Image:
+             guide: Image.Image | None = None, loose_outline: Image.Image | None = None) -> Image.Image:
     """Paint a new studio photograph from the layout picture (car placed in the empty studio).
-    guide: extra lines the AI must keep (white on black, e.g. the turntable's outline)."""
+    guide: extra lines the AI must keep (white on black, e.g. the turntable's outline).
+    loose_outline: the car's mask, when the car in the layout is only a rough pose model (the clay
+    model of "New AI car"): its outline is not forced, except low down where the wheels stand, so the AI
+    draws the real car's own shape. A forced box outline is what leaves dark slabs and panels where a
+    real car is rounder or smaller than the model."""
     import torch
     pipe = _load()["pipe"]
     W, H = layout.size
@@ -170,6 +174,17 @@ def generate(layout: Image.Image, prompt: str = "", strength: float = 0.7, contr
             init = init.filter(ImageFilter.MedianFilter(5))
         # edges always from the layout: the shape of the real car, not of an earlier AI pass
         edge = canny(layout.resize((w, h), Image.LANCZOS))
+        if loose_outline is not None:
+            band = _outline_band(loose_outline, w, h)
+            e = np.asarray(edge).copy()
+            e[band] = 0
+            edge = Image.fromarray(e)
+            if cur is layout:
+                # a soft edge in the starting picture too, so no hard box shape is left to copy
+                k = max(2.0, w * 0.012)
+                soft = init.filter(ImageFilter.GaussianBlur(k))
+                m = Image.fromarray((band * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(k / 2))
+                init = Image.composite(soft, init, m)
         if guide is not None:
             gl = np.asarray(guide.convert("L").resize((w, h), Image.LANCZOS)) > 40
             edge = Image.fromarray(np.maximum(np.asarray(edge), (gl * 255).astype(np.uint8)[..., None]))
@@ -185,6 +200,20 @@ def generate(layout: Image.Image, prompt: str = "", strength: float = 0.7, contr
                    controlnet_conditioning_scale=control, generator=gen,
                    callback_on_step_end=cb).images[0]
     return cur.resize((W, H), Image.LANCZOS)
+
+
+def _outline_band(alpha: Image.Image, w: int, h: int) -> np.ndarray:
+    """The ring along the car's outline (w x h), without its lowest part (wheels and ground contact)."""
+    a = np.asarray(alpha.convert("L").resize((w, h), Image.BILINEAR), np.float32) / 255.0
+    k = max(2.0, w * 0.012)
+    inside = a > 0.5
+    soft = _blur(inside.astype(np.float32), k)
+    band = (soft > 0.03) & (soft < 0.97)
+    ys = np.where(inside.any(1))[0]
+    if len(ys):
+        y0, y1 = ys[0], ys[-1]
+        band[int(y0 + 0.62 * (y1 - y0)):, :] = False
+    return band
 
 
 # ----------------------------------------------------------------- finish
