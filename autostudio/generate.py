@@ -1,0 +1,258 @@
+"""AI Generate: the whole studio picture is drawn by the AI.
+
+The car (cut out, lit and placed in the middle of the turntable) and the studio give the AI a
+layout. Stable Diffusion (Realistic Vision 5.1) then paints a new photograph from it with one fixed
+prompt, guided by ControlNet edges so the car keeps its shape, angle and paint colour. Car, wall,
+turntable, light and reflections come out of one picture, like a real studio shot.
+
+The logo, watermark and plate badges are put on afterwards: AI garbles lettering.
+
+Because the AI redraws the car, small details (badges, trim, wheels, damage) can differ from the
+real car. Pictures made this way are marked "AI-generated · check" in the app.
+"""
+from __future__ import annotations
+
+import threading
+
+import numpy as np
+from PIL import Image, ImageFilter
+
+from . import library
+from .relight import BASE_DIR, device_name
+
+ITEM_ID = "controlnet-canny"
+CN_DIR = "controlnet-canny"
+METHOD = "g1"   # bump when the method changes: cached pictures are then redone
+
+PROMPT = ("professional automotive studio photograph of a car standing on a turntable in a car dealership "
+          "photo studio, light grey studio wall, dark grey glossy floor, soft even overhead studio lighting, "
+          "clean glossy car paint with soft reflections, realistic, sharp focus, high detail, dslr photo")
+NEG_PROMPT = ("outdoor, trees, street, sky, people, text, watermark, logo, letters, deformed car, distorted, "
+              "melted, extra wheels, blurry, lowres, cartoon, drawing, painting, cgi, noise, grain")
+
+_lock = threading.Lock()
+_pipes: dict = {}
+
+
+def status() -> dict:
+    from . import relight
+    model_ok = library.is_installed(library.get_item(ITEM_ID))
+    base_ok = library.is_installed(library.get_item(relight.ITEM_ID))
+    deps = relight.deps_installed()
+    ready = deps and model_ok and base_ok
+    note = ""
+    if not deps:
+        note = "Install the 'AI Studio Lighting' plugin in the Download Library."
+    elif not base_ok:
+        note = "Download the 'IC-Light' model (it holds the base model) in the Download Library."
+    elif not model_ok:
+        note = "Download the 'AI Generate' model in the Download Library."
+    elif relight.device_name() == "cpu":
+        note = "No supported graphics card found: generating takes about 8-10 minutes per photo on the CPU (Draft about 4-5)."
+    return {"ready": ready, "note": note}
+
+
+def _load():
+    with _lock:
+        if _pipes:
+            return _pipes
+        import torch
+        from diffusers import (AutoencoderKL, ControlNetModel, DPMSolverMultistepScheduler,
+                               StableDiffusionControlNetImg2ImgPipeline, UNet2DConditionModel)
+        from transformers import CLIPTextModel, CLIPTokenizer
+
+        root = library.MODELS_DIR / BASE_DIR
+        dev = device_name()
+        dtype = torch.float16 if dev == "cuda" else torch.float32
+        cn_dir = library.MODELS_DIR / CN_DIR
+        variant = "fp16" if (cn_dir / "diffusion_pytorch_model.fp16.safetensors").exists() else None
+        controlnet = ControlNetModel.from_pretrained(cn_dir, variant=variant, torch_dtype=dtype)
+        pipe = StableDiffusionControlNetImg2ImgPipeline(
+            vae=AutoencoderKL.from_pretrained(root / "vae", torch_dtype=dtype),
+            text_encoder=CLIPTextModel.from_pretrained(root / "text_encoder", torch_dtype=dtype),
+            tokenizer=CLIPTokenizer.from_pretrained(root / "tokenizer"),
+            unet=UNet2DConditionModel.from_pretrained(root / "unet", torch_dtype=dtype),
+            controlnet=controlnet,
+            scheduler=DPMSolverMultistepScheduler(num_train_timesteps=1000, beta_start=0.00085, beta_end=0.012,
+                                                  beta_schedule="scaled_linear", algorithm_type="dpmsolver++",
+                                                  use_karras_sigmas=True, steps_offset=1),
+            safety_checker=None, feature_extractor=None, requires_safety_checker=False)
+        pipe = pipe.to(dev)
+        pipe.set_progress_bar_config(disable=True)
+        try:
+            pipe.enable_attention_slicing()
+        except Exception:
+            pass
+        _pipes["pipe"] = pipe
+        return _pipes
+
+
+def unload() -> None:
+    with _lock:
+        _pipes.clear()
+    import gc
+    gc.collect()
+
+
+# ----------------------------------------------------------------- edges
+
+def canny(img: Image.Image, low: float = 0.12, high: float = 0.28, sigma: float = 1.8) -> Image.Image:
+    """Canny edge map (white edges on black) in plain numpy. The thresholds keep the car's lines
+    (body, lights, grille, wheels) and drop reflection texture (trees in the paint and glass)."""
+    g = np.asarray(img.convert("L").filter(ImageFilter.GaussianBlur(sigma)), np.float32) / 255.0
+    gx = np.zeros_like(g)
+    gy = np.zeros_like(g)
+    gx[1:-1, 1:-1] = (g[:-2, 2:] + 2 * g[1:-1, 2:] + g[2:, 2:]) - (g[:-2, :-2] + 2 * g[1:-1, :-2] + g[2:, :-2])
+    gy[1:-1, 1:-1] = (g[2:, :-2] + 2 * g[2:, 1:-1] + g[2:, 2:]) - (g[:-2, :-2] + 2 * g[:-2, 1:-1] + g[:-2, 2:])
+    mag = np.hypot(gx, gy)
+    mag /= max(1e-6, float(np.percentile(mag, 99.5)))
+    ang = (np.rad2deg(np.arctan2(gy, gx)) + 180.0) % 180.0
+    # non-maximum suppression along the gradient direction
+    nms = np.zeros_like(mag)
+    p = np.pad(mag, 1)
+    c = p[1:-1, 1:-1]
+    dirs = [((ang < 22.5) | (ang >= 157.5), (0, 1)), ((ang >= 22.5) & (ang < 67.5), (1, -1)),
+            ((ang >= 67.5) & (ang < 112.5), (1, 0)), ((ang >= 112.5) & (ang < 157.5), (1, 1))]
+    H, W = mag.shape
+    for sel, (dy, dx) in dirs:
+        a = p[1 + dy:1 + dy + H, 1 + dx:1 + dx + W]
+        b = p[1 - dy:1 - dy + H, 1 - dx:1 - dx + W]
+        keep = sel & (c >= a) & (c >= b)
+        nms[keep] = c[keep]
+    strong = nms >= high
+    weak = nms >= low
+    # hysteresis: weak edges survive when connected to strong ones
+    edges = strong.copy()
+    for _ in range(12):
+        grown = edges.copy()
+        grown[1:, :] |= edges[:-1, :]
+        grown[:-1, :] |= edges[1:, :]
+        grown[:, 1:] |= edges[:, :-1]
+        grown[:, :-1] |= edges[:, 1:]
+        new = grown & weak
+        if (new == edges).all():
+            break
+        edges = new
+    return Image.fromarray((edges * 255).astype(np.uint8)).convert("RGB")
+
+
+# ----------------------------------------------------------------- generate
+
+def _size(W: int, H: int, long_side: int) -> tuple[int, int]:
+    k = long_side / max(W, H)
+    return max(64, int(round(W * k / 8)) * 8), max(64, int(round(H * k / 8)) * 8)
+
+
+def generate(layout: Image.Image, prompt: str = "", strength: float = 0.7, control: float = 0.8,
+             quality: str = "normal", seed: int = 2024, progress=None) -> Image.Image:
+    """Paint a new studio photograph from the layout picture (car placed in the empty studio)."""
+    import torch
+    pipe = _load()["pipe"]
+    W, H = layout.size
+    passes = [(768, strength, 28)]
+    if quality != "draft":
+        passes.append((1152, 0.35, 24))
+    total = sum(int(st * n) for _, st, n in passes)
+    done = [0]
+    layout = layout.convert("RGB")
+    cur = layout
+    gen = torch.Generator(device="cpu").manual_seed(seed)
+    for long_side, st, steps in passes:
+        w, h = _size(W, H, long_side)
+        init = cur.resize((w, h), Image.LANCZOS)
+        if cur is layout:
+            # calm the reflections of the street in paint and glass; the AI paints studio ones
+            init = init.filter(ImageFilter.MedianFilter(5))
+        # edges always from the layout: the shape of the real car, not of an earlier AI pass
+        edge = canny(layout.resize((w, h), Image.LANCZOS))
+
+        def cb(p, i, t, kw):
+            done[0] += 1
+            if progress:
+                progress(min(0.99, done[0] / max(1, total)))
+            return kw
+
+        cur = pipe(prompt=prompt or PROMPT, negative_prompt=NEG_PROMPT, image=init, control_image=edge,
+                   strength=st, num_inference_steps=steps, guidance_scale=6.0,
+                   controlnet_conditioning_scale=control, generator=gen,
+                   callback_on_step_end=cb).images[0]
+    return cur.resize((W, H), Image.LANCZOS)
+
+
+# ----------------------------------------------------------------- finish
+
+def _box1(a: np.ndarray, k: int, axis: int) -> np.ndarray:
+    pad = [(0, 0)] * a.ndim
+    pad[axis] = (k + 1, k)
+    c = np.cumsum(np.pad(a, pad, mode="edge"), axis=axis, dtype=np.float64)
+    n = a.shape[axis]
+    hi = np.take(c, np.arange(2 * k + 1, 2 * k + 1 + n), axis=axis)
+    lo = np.take(c, np.arange(0, n), axis=axis)
+    return ((hi - lo) / (2 * k + 1)).astype(np.float32)
+
+
+def _blur(a: np.ndarray, r: float) -> np.ndarray:
+    """Gaussian-like blur of a 2-D float array (three box blurs)."""
+    k = max(1, int(round(r * 0.58)))
+    out = a.astype(np.float32)
+    for _ in range(3):
+        out = _box1(_box1(out, k, 0), k, 1)
+    return out
+
+
+def _masked_blur(img: np.ndarray, m: np.ndarray, r: float) -> np.ndarray:
+    wm = _blur(m, r)
+    return np.stack([_blur(img[..., c] * m, r) for c in range(3)], -1) / np.maximum(wm, 1e-4)[..., None]
+
+
+def finish(gen: Image.Image, layout: Image.Image, final: Image.Image, car_alpha: Image.Image,
+           colour: float = 0.85) -> Image.Image:
+    """Put the AI picture together with the studio:
+    - the car keeps its real paint colour and brightness (taken from the real car at a coarse
+      scale, so the AI's reflections and detail stay);
+    - around the car (and its reflection and shadow) the AI picture is used; further away it fades
+      into the studio, so every photo has the same wall, turntable and logo spot, like Encar;
+    - the logo, watermark and plate badges (whatever differs between the final layout and the
+      clean one) go on top, sharp."""
+    W, H = layout.size
+    g = np.asarray(gen.convert("RGB").resize((W, H), Image.LANCZOS), np.float32)
+    lay = np.asarray(layout.convert("RGB"), np.float32)
+    fin = np.asarray(final.convert("RGB"), np.float32)
+    a = np.asarray(car_alpha, np.float32) / 255.0
+
+    # 1. paint colour and brightness of the real car
+    core = np.asarray(Image.fromarray((a * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(5)), np.float32) / 255
+    r = W * 0.02
+    lo_real = _masked_blur(lay, core, r)
+    lo_gen = _masked_blur(g, core, r)
+    ratio = np.clip((lo_real + 4) / (lo_gen + 4), 0.45, 2.2) ** colour
+    fixed = np.clip(g * ratio, 0, 255)
+    soft_a = _blur(a, 2.0)[..., None]
+    g = fixed * soft_a + g * (1 - soft_a)
+
+    # 2. the AI picture around the car, the fixed studio further away
+    reach = Image.fromarray((a > 0.3).astype(np.uint8) * 255)
+    hug = np.asarray(reach.filter(ImageFilter.MaxFilter(int(W * 0.004) | 1)), np.float32) / 255
+    grown = reach.filter(ImageFilter.MaxFilter(int(W * 0.03) | 1))
+    near = np.asarray(grown, np.float32) / 255
+    # include the floor under and in front of the car (reflection, shadow)
+    shift = int(H * 0.10)
+    down = np.zeros_like(near)
+    for k in range(0, shift + 1, max(1, shift // 10)):
+        down[k:] = np.maximum(down[k:], near[:H - k] if k else near)
+    w = _blur(np.maximum(near, down * 0.9), W * 0.025)
+    w = np.clip(w * 1.15, 0, 1)[..., None]
+    # the AI's wall and floor take the studio's tones (no bright glow around the car); its
+    # shadow and reflection right under the car stay
+    keep = _blur(np.maximum(hug, down * 0.7), W * 0.004)
+    r2 = W * 0.04
+    tone = np.stack([_blur(lay[..., c], r2) - _blur(g[..., c], r2) for c in range(3)], -1)
+    g = g + tone * (1 - keep)[..., None]
+    out = g * w + lay * (1 - w)
+
+    # 3. logo, watermark, plate badges on top
+    diff = np.abs(fin - lay).max(axis=2) > 6
+    dm = Image.fromarray(diff.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(1.2))
+    dm = (np.asarray(dm, np.float32) / 255)[..., None]
+    out = fin * dm + out * (1 - dm)
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))

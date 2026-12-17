@@ -16,13 +16,23 @@ number plate with your badge, and exports the pictures named by car.
 - **Your logo, many designs.** Upload a PNG logo, or type your dealership name and pick a design: Script,
   Underline, Box, Outline, Neon, Emblem or Minimal, with 10 fonts. Print it on the wall or mount it as a 3D sign.
   Optional watermark.
+- **AI Generate: the whole picture painted by AI.** With the AI models installed (on by default), the AI
+  paints a new studio photograph of every car from its photo: car, studio light, glossy reflections and turntable
+  in one picture, like a real studio shot. ControlNet edges keep the car's shape and angle, the real paint colour
+  is carried over, and the car stands in the middle of the turntable. Your logo, watermark and plate badge are
+  added sharp afterwards (AI garbles lettering), and the studio around the car stays the same for every photo.
+  Because the AI redraws the car, small details (badges, stripes, trim, the plate) can differ from the real car:
+  these pictures are marked **"AI-generated · check"**, and **↻ Try another AI version** or switching AI Generate
+  off for that photo gives a different result. One fixed prompt for all cars, editable in Studio settings.
+  Use the number-plate cover: AI turns plate text into nonsense letters.
 - **Bad roadside photos fixed.** Every car is colour-balanced and evenly lit like in a studio (shadows from trees,
   orange street light and dark photos are corrected). Optional **AI Studio Lighting** (IC-Light) re-lights the
   car with soft studio top light for the most realistic result.
 - **Odd angles and cut-off cars.** Straighten slider (±20°), mirror, size and position per photo. When part of
   the car is outside the photo (close-ups, listing screenshots), **AI Complete** draws the missing part so the
   whole car stands in the studio. Those pictures are marked **"AI-completed · check"**: the drawn part is invented
-  by the AI, so check it before publishing (or switch it off for that photo). Without AI Complete, a cut-off car
+  by the AI, so check it before publishing. If something looks wrong, press **↻ Try another AI version** in the
+  editor (the AI starts again from a different random point), or switch AI Complete off for that photo. Without AI Complete, a cut-off car
   runs out of the picture on that side instead of ending in a hard edge.
 - **Full AI by default.** When the AI models are installed, every photo gets AI Studio Lighting and every
   cut-off car gets AI Complete, with one fixed prompt for all cars (editable in Studio settings). You can limit
@@ -50,11 +60,12 @@ number plate with your badge, and exports the pictures named by car.
 | Car identification (more accurate, optional) | **OpenAI CLIP ViT-L/14** | 1.7 GB | MIT |
 | AI Studio Lighting (optional) | **IC-Light fc** (lllyasviel) on **Realistic Vision V5.1** (Stable Diffusion 1.5) | 3.85 GB | Apache-2.0 / CreativeML OpenRAIL-M |
 | AI Complete (optional) | **Realistic Vision V5.1 inpainting** (Stable Diffusion 1.5) | 2.1 GB | CreativeML OpenRAIL-M |
+| AI Generate (optional) | **ControlNet 1.1 Canny** (lllyasviel) with **Realistic Vision V5.1** | 0.72 GB (+ IC-Light download for the base) | OpenRAIL / CreativeML OpenRAIL-M |
 
 Background removal and identification run through **ONNX Runtime** (CPU by default; GPU with the optional plugin).
 AI Studio Lighting runs through PyTorch + diffusers (the "AI lighting" plugin, about 2.5 GB, installed from the
-Download Library). The studio scene itself is rendered by the app (no image-generation model), which keeps every
-picture consistent across your whole stock, like a real studio.
+Download Library). The empty studio is rendered by the app, so the wall, turntable and logo are the same in every
+picture, like a real studio; with AI Generate on, the car and everything around it is painted by Stable Diffusion.
 
 ## PC requirements
 
@@ -68,7 +79,7 @@ picture consistent across your whole stock, like a real studio.
 | Software | Python 3.10–3.13 | |
 | Internet | only for the first download of the models | |
 
-**With the AI features** (AI Studio Lighting + AI Complete, optional but on by default once installed):
+**With the AI features** (AI Generate, AI Studio Lighting and AI Complete, optional but on by default once installed):
 
 | | Minimum | Recommended |
 |---|---|---|
@@ -77,8 +88,9 @@ picture consistent across your whole stock, like a real studio.
 | Disk | 15 GB free (everything) + space for photos | SSD |
 | Speed (estimated, not yet measured on a GPU) | about 15–30 s per photo | about 5–15 s per photo |
 
-Without an NVIDIA GPU, AI lighting also works on the CPU (12+ GB RAM), but it takes about 5–10 minutes per photo on Normal quality (about 2 minutes on Draft);
-1,000 photos would take several days. AI Complete adds about 3–4 minutes per cut-off car on the CPU
+Without an NVIDIA GPU, the AI also works on the CPU (12+ GB RAM), but slowly: AI Generate takes about 5–10 minutes
+per photo on Normal quality (about 4 minutes on Draft), measured on a 4-core CPU; AI lighting (used when AI Generate is
+off) takes about 5–10 minutes. 1,000 photos would take several days. AI Complete adds about 3–4 minutes per cut-off car on the CPU
 (roughly 5–15 s on an NVIDIA GPU, estimated). Apple Silicon Macs use the GPU through MPS (roughly 1 minute per photo; not measured).
 
 Measured speed per photo on a 4-core CPU: ISNet ≈ 1.5 s, BiRefNet Lite ≈ 10 s, BiRefNet General ≈ 17 s (peak RAM
@@ -100,8 +112,8 @@ General on CPU (fine overnight).
 ```
 
 On first start, the **Download Library** opens. Click **Download everything (best quality)**: it installs the
-required models, the AI engine (PyTorch), AI Studio Lighting, AI Complete, the best background-removal model and the
-more accurate car identification, about 12 GB in all. **Only the required** (about 780 MB) gives the basic studio
+required models, the AI engine (PyTorch), AI Generate, AI Studio Lighting, AI Complete, the best background-removal model and the
+more accurate car identification, about 13 GB in all. **Only the required** (about 780 MB) gives the basic studio
 without AI; the rest can be added later from the same screen.
 
 All data (models, photos, results, exports) lives in the `data/` folder next to the app. Set the
@@ -135,6 +147,7 @@ autostudio/
   lightfix.py    classic lighting correction (white balance, shadow flattening, exposure)
   relight.py     AI Studio Lighting (IC-Light) with detail and colour transfer from the original
   complete.py    AI Complete: draws the cut-off part of a car (Stable Diffusion inpainting)
+  generate.py    AI Generate: paints the whole studio photo (Stable Diffusion + ControlNet)
   logos.py       text-logo designs and fonts
   identify.py    car identification (CLIP zero-shot + memory of confirmed names)
   workspace.py   photo list, background job queue, export

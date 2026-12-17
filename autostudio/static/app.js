@@ -142,8 +142,8 @@ $("#btn-dl-required").onclick = async () => { await api("/api/library/install-re
 $("#btn-continue").onclick = () => show("photos");
 
 /* ---------------------------------------------------------------- photos */
-const STATUS_TEXT = { queued: "Waiting…", cutting: "Removing background…", relighting: "AI studio lighting…", completing: "AI completing car…", rendering: "Placing in studio…", done: "", error: "Error" };
-const WORKING = ["queued", "cutting", "completing", "relighting", "rendering"];
+const STATUS_TEXT = { queued: "Waiting…", cutting: "Removing background…", relighting: "AI studio lighting…", completing: "AI completing car…", generating: "AI generating picture…", rendering: "Placing in studio…", done: "", error: "Error" };
+const WORKING = ["queued", "cutting", "completing", "generating", "relighting", "rendering"];
 const fmtTime = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`;
 
 function cardFor(it) {
@@ -168,10 +168,13 @@ function updateCard(c, it) {
   const badge = $(".badge", c);
   badge.className = "badge " + it.status + (WORKING.includes(it.status) ? " pulse" : "");
   badge.textContent = it.status === "error" ? "Error: " + it.error
-    : (STATUS_TEXT[it.status] || it.status) + ((it.status === "relighting" || it.status === "completing") && it.progress ? ` ${Math.round(it.progress * 100)}%` : "");
+    : (STATUS_TEXT[it.status] || it.status) + (["relighting", "completing", "generating"].includes(it.status) && it.progress ? ` ${Math.round(it.progress * 100)}%` : "");
   let flag = $(".aiflag", c);
-  if (!flag) { flag = el("div", "aiflag", "AI-completed · check"); flag.title = "Part of this car was drawn by AI because it was outside the photo. Check it before publishing."; img.append(flag); }
-  flag.style.display = it.ai_completed ? "" : "none";
+  if (!flag) { flag = el("div", "aiflag"); img.append(flag); }
+  flag.textContent = it.ai_generated ? "AI-generated · check" : "AI-completed · check";
+  flag.title = it.ai_generated ? "This picture was painted by AI from the photo. Check badges, wheels and details against the real car before publishing."
+    : "Part of this car was drawn by AI because it was outside the photo. Check it before publishing.";
+  flag.style.display = it.ai_completed || it.ai_generated ? "" : "none";
   const t = $(".title", c);
   t.textContent = it.name || "Unnamed car"; t.className = "title" + (it.name ? "" : " unnamed");
   let sub = it.source_name;
@@ -290,12 +293,16 @@ $("#btn-generate").onclick = async () => {
   const n = ids ? ids.length : state.items.length;
   if (!n) { toast("Add photos first"); return; }
   const rs = await api("/api/relight-status").catch(() => ({}));
-  const ai = state.settings?.ai_light ?? (await api("/api/settings")).ai_light;
+  const st = state.settings || await api("/api/settings");
+  const gen = st.ai_generate && rs.generate?.ready;
+  const ai = !gen && st.ai_light && rs.ready;
   const box = el("div");
-  box.append(el("p", "", `Generate ${n} studio picture(s) with the current studio settings${ai && rs.ready ? " and AI Studio Lighting" : ""}.`));
-  if (ai && rs.ready && rs.device === "cpu") box.append(el("div", "warnbox", "No graphics card found: AI lighting takes about 5-10 minutes per photo on this PC (Normal quality; Draft is about 2). You can leave it running overnight."));
+  box.append(el("p", "", `Generate ${n} studio picture(s) with the current studio settings${gen ? ", painted by AI Generate" : ai ? " and AI Studio Lighting" : ""}.`));
+  if ((gen || ai) && rs.device === "cpu") box.append(el("div", "warnbox", gen
+    ? "No graphics card found: AI Generate takes about 8-10 minutes per photo on this PC (Draft about 4-5). You can leave it running overnight."
+    : "No graphics card found: AI lighting takes about 5-10 minutes per photo on this PC (Normal quality; Draft is about 2). You can leave it running overnight."));
   const chk = el("label", "chk"); const cb = el("input"); cb.type = "checkbox";
-  chk.append(cb, document.createTextNode("Redo AI lighting even for photos already lit")); if (ai && rs.ready) box.append(chk);
+  chk.append(cb, document.createTextNode("Redo AI lighting even for photos already lit")); if (ai) box.append(chk);
   const ok = await dialog({ title: "⚡ Generate all", body: box, buttons: [{ label: "Cancel", value: false }, { label: "Start", value: true, primary: true }] });
   if (!ok) return;
   await api("/api/generate-all", { method: "POST", json: { ids, force_relight: cb.checked } });
@@ -370,9 +377,12 @@ function syncEditor(force = false) {
     $("#adj-exposure").value = a.exposure ?? 0; $("#adj-flip").checked = !!a.flip; $("#adj-rotate").value = a.rotate ?? 0;
     $("#adj-ai").value = a.ai || "default";
     $("#adj-complete").value = a.complete || "default";
+    $("#adj-generate").value = a.generate || "default";
   }
   const rep = it.light_report;
   $("#ed-completed").style.display = it.ai_completed ? "" : "none";
+  $("#adj-variant").style.display = (it.ai_completed || it.ai_generated || it.relit_key) ? "" : "none";
+  $("#ed-generated").style.display = it.ai_generated ? "" : "none";
   $("#ed-light").textContent = rep ? (rep.reasons && rep.reasons.length ? "Lighting check: " + rep.reasons.join(", ") + "." : "Lighting check: no problem found.") : "";
   $("#ed-download").href = `/api/items/${it.id}/output?download=1`;
   // refresh the picture when a new render finished
@@ -435,6 +445,12 @@ const adjInputs = { "adj-scale": "scale", "adj-dx": "dx", "adj-dy": "dy", "adj-e
 for (const [idn, key] of Object.entries(adjInputs)) $("#" + idn).onchange = e => saveAdj({ [key]: parseFloat(e.target.value) });
 $("#adj-flip").onchange = e => saveAdj({ flip: e.target.checked });
 $("#adj-complete").onchange = e => saveAdj({ complete: e.target.value });
+$("#adj-generate").onchange = e => saveAdj({ generate: e.target.value });
+$("#adj-variant").onclick = () => {
+  const it = edItem(); if (!it) return;
+  saveAdj({ variant: ((it.adj || {}).variant || 0) + 1 });
+  toast("Making another AI version of this photo. Without a graphics card this takes a few minutes.");
+};
 $("#adj-ai").onchange = e => {
   saveAdj({ ai: e.target.value });
   if (e.target.value === "on") toast("AI lighting will run for this photo. On a PC without a graphics card this takes a few minutes.");
@@ -535,6 +551,11 @@ async function loadSettings() {
     $("input[name=ai_complete]").disabled = !c.ready;
     $("#complete-note").textContent = c.ready ? (c.note || "Ready.") : (c.note || "");
     $("textarea[name=ai_prompt]").placeholder = rs.default_prompt || "";
+    const g = rs.generate || {};
+    $("input[name=ai_generate]").disabled = !g.ready;
+    $("#gen-box").classList.toggle("off", !g.ready);
+    $("#generate-note").textContent = g.ready ? (g.note || "Ready.") : (g.note || "");
+    $("textarea[name=gen_prompt]").placeholder = rs.generate_prompt || "";
   }
   state.settings = await api("/api/settings");
   fillForm(state.settings);

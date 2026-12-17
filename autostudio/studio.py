@@ -39,8 +39,9 @@ class StudioSettings:
     shadow: float = 0.75          # contact-shadow strength 0..1
     horizon: float = 0.60         # where the wall meets the floor (fraction of height)
     car_width: float = 0.74       # max car width, fraction of image width
-    car_height: float = 0.50      # max car height, fraction of image height
-    car_bottom: float = 0.85      # y of the tyres (fraction of height)
+    car_height: float = 0.60      # max car height, fraction of image height
+    car_bottom: float = 0.85      # floor position: the turntable centre is just above this (fraction of height)
+    layout: int = 2               # settings version of the car placement (2: centred on the turntable)
     auto_tone: bool = True        # automatic lighting correction on/off
     light_fix: float = 0.6        # strength of the lighting correction 0..1
     # brand / logo on the wall
@@ -65,6 +66,8 @@ class StudioSettings:
     plate_color: str = "#d0202e"
     plate_text: str = ""          # empty -> uses logo text
     plate_use_logo: bool = False  # put the uploaded logo on the badge instead of text
+    ai_generate: bool = True      # AI Generate: the AI draws the whole studio photo (when installed)
+    gen_prompt: str = ""          # prompt for AI Generate, the same for every car ("" = built-in)
     ai_light: bool = True         # AI Studio Lighting (IC-Light), used when installed
     ai_scope: str = "all"         # all photos | auto: only badly lit photos (dark / colour cast)
     ai_complete: bool = True      # AI Complete: draw the cut-off part of a car (when installed)
@@ -103,6 +106,8 @@ class ItemAdjust:
     rotate: float = 0.0      # straighten a tilted photo, degrees
     ai: str = "default"      # AI lighting for this photo: default (studio setting) | on | off
     complete: str = "default"  # AI Complete for this photo: default | on | off
+    generate: str = "default"  # AI Generate for this photo: default | on | off
+    variant: int = 0         # "Try another AI version": changes the AI's random start for this photo
     plates: list = field(default_factory=list)  # [[x0,y0,x1,y1]] in output fractions
 
     @classmethod
@@ -430,18 +435,25 @@ def composite(scene: Image.Image, cutout: Image.Image, s: StudioSettings, adj: I
         if bb:
             car = car.crop(bb)
 
-    # size: fit width, but never taller than the space above the floor line allows
-    target_w = W * s.car_width * adj.scale
-    max_h = H * s.car_height * adj.scale
-    k = min(target_w / car.width, max_h / car.height)
+    # ---- size and place the car like a studio shot: centred on the turntable
+    a0 = np.asarray(car.getchannel("A"), np.float32) / 255
+    g = floor_geometry(s, W, H)
+    bottom0, spread0 = _footprint(a0)
+    top_min = H * 0.24                    # keep clear of the logo on the wall
+    k = min(W * s.car_width * adj.scale / car.width, H * s.car_height * adj.scale / car.height)
+    for _ in range(4):
+        # The car's ground footprint goes in the middle of the turntable: in a 3/4 view the near
+        # front tyre sits in front of the centre and the far rear tyre behind it; a straight front or side view (spread 0) stands just in front of
+        # the centre because the rest of the car reaches back into the picture.
+        near = g["cy"] + min(0.55 * g["ry"], max(0.30 * g["ry"], k * spread0 * 0.4 + 0.05 * g["ry"]))
+        top = near - k * bottom0
+        if top >= top_min:
+            break
+        k *= max(0.6, (near - top_min) / max(1.0, near - top))
     cw, ch = max(1, int(car.width * k)), max(1, int(car.height * k))
     car = car.resize((cw, ch), Image.LANCZOS)
     alpha = np.asarray(car.getchannel("A"), np.float32) / 255
-
-    # find the tyre contact line: lowest rows that are mostly opaque
-    rows = (alpha > 0.5).sum(axis=1)
-    solid_rows = np.where(rows > max(3, cw * 0.02))[0]
-    bottom = int(solid_rows[-1]) if len(solid_rows) else ch - 1
+    bottom, _ = _footprint(alpha)
 
     x0 = int(W / 2 - cw / 2 + adj.dx * W)
     # a car cut off by the photo edge runs out of the picture on that side, like a cropped
@@ -450,7 +462,7 @@ def composite(scene: Image.Image, cutout: Image.Image, s: StudioSettings, adj: I
         x0 = int(min(0, adj.dx * W))
     elif "r" in sides and "l" not in sides:
         x0 = int(W - cw + max(0, adj.dx * W))
-    y_contact = int(H * s.car_bottom + adj.dy * H)
+    y_contact = int(near + adj.dy * H)
     y0 = y_contact - bottom
 
     canvas = scene.convert("RGBA")
@@ -475,6 +487,8 @@ def composite(scene: Image.Image, cutout: Image.Image, s: StudioSettings, adj: I
 
     # ---- the car
     _paste_clipped(canvas, car, x0, y0)
+    car_alpha = Image.new("L", canvas.size, 0)
+    car_alpha.paste(car.getchannel("A"), (x0, y0))
 
     # ---- plate covers
     for p in adj.plates or []:
@@ -492,7 +506,36 @@ def composite(scene: Image.Image, cutout: Image.Image, s: StudioSettings, adj: I
             ty = H - (bb[3] - bb[1]) - int(H * 0.03) - bb[1]
             dr.text((tx, ty), wm_text, font=f, fill=(255, 255, 255, int(255 * s.watermark_opacity)))
             canvas.alpha_composite(layer)
-    return canvas.convert("RGB")
+    out = canvas.convert("RGB")
+    out.info["car_alpha"] = car_alpha     # where the car is (used by AI Generate)
+    return out
+
+
+def _footprint(alpha: np.ndarray) -> tuple[int, float]:
+    """(near contact row, spread) of a car cut-out: the lowest solid row (the nearest tyre),
+    and how much higher the ground contact is at the far end of the car (0 for a straight
+    front or side view, large for a 3/4 view)."""
+    h, w = alpha.shape
+    solid = alpha > 0.5
+    rows = solid.sum(axis=1)
+    solid_rows = np.where(rows > max(3, w * 0.02))[0]
+    bottom = int(solid_rows[-1]) if len(solid_rows) else h - 1
+    cols = np.where(solid.any(axis=0))[0]
+    if len(cols) < 10:
+        return bottom, 0.0
+    low = np.full(w, -1)
+    has = solid.any(axis=0)
+    low[has] = h - 1 - np.argmax(solid[::-1, has], axis=0)
+    c0, c1 = cols[0], cols[-1]
+    span = c1 - c0
+    ends = []
+    for a, b in ((c0, c0 + span * 0.18), (c1 - span * 0.18, c1)):
+        seg = low[int(a):int(b) + 1]
+        seg = seg[seg >= 0]
+        if len(seg):
+            ends.append(float(np.percentile(seg, 90)))
+    far = min(ends) if ends else bottom
+    return bottom, float(max(0.0, min(bottom - far, h * 0.45)))
 
 
 def _paste_clipped(canvas: Image.Image, im: Image.Image, x: int, y: int) -> None:

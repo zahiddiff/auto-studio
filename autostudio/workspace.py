@@ -25,6 +25,7 @@ EMB_DIR = WORKSPACE_DIR / "embeddings"
 EMB_DIR.mkdir(parents=True, exist_ok=True)
 RELIT_DIR = WORKSPACE_DIR / "relit"
 COMPLETED_DIR = WORKSPACE_DIR / "completed"   # photos with the cut-off part of the car drawn by AI
+GENERATED_DIR = WORKSPACE_DIR / "generated"   # AI Generate: the picture as the AI painted it
 RELIT_DIR.mkdir(parents=True, exist_ok=True)
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 
@@ -38,7 +39,11 @@ _batch: dict = {}  # bulk "Generate all" progress: ids, started, done
 # ---------------------------------------------------------------- settings
 
 def get_settings() -> studio.StudioSettings:
-    return studio.StudioSettings.from_dict(read_json(SETTINGS_FILE, {}))
+    d = read_json(SETTINGS_FILE, {})
+    if d.get("car_height") == 0.5 and "layout" not in d:
+        d["car_height"] = 0.6   # old default: cars are now placed centred on the turntable and larger
+    d.setdefault("layout", 2)
+    return studio.StudioSettings.from_dict(d)
 
 
 def save_settings(d: dict) -> studio.StudioSettings:
@@ -127,7 +132,8 @@ def delete(item_id: str) -> None:
     if it:
         for p in (ORIGINALS_DIR / it["file"], MASKS_DIR / f"{item_id}.png", OUTPUTS_DIR / f"{item_id}.jpg",
                   THUMBS_DIR / f"{item_id}.jpg", THUMBS_DIR / f"{item_id}_src.jpg", EMB_DIR / f"{item_id}.npy",
-                  RELIT_DIR / f"{item_id}.jpg", RELIT_DIR / f"{item_id}_raw.png", *_completed_files(item_id)):
+                  RELIT_DIR / f"{item_id}.jpg", RELIT_DIR / f"{item_id}_raw.png", GENERATED_DIR / f"{item_id}.png",
+                  *_completed_files(item_id)):
             p.unlink(missing_ok=True)
 
 
@@ -186,16 +192,11 @@ def _free_for(stage: str) -> None:
     from . import relight
     if relight.device_name() in ("cuda", "mps"):
         return
-    from . import complete
-    if stage == "cut":
-        relight.unload()
-        complete.unload()
-    elif stage == "complete":
-        segment.unload()
-        relight.unload()
-    else:
-        segment.unload()
-        complete.unload()
+    from . import complete, generate
+    keep = {"cut": segment, "complete": complete, "relight": relight, "generate": generate}.get(stage, relight)
+    for m in (segment, complete, relight, generate):
+        if m is not keep:
+            m.unload()
 
 
 def wants_ai(it: dict, s: studio.StudioSettings) -> bool:
@@ -217,6 +218,20 @@ def wants_complete(it: dict, s: studio.StudioSettings) -> bool:
     if mode in ("on", "off"):
         return mode == "on"
     return bool(s.ai_complete)
+
+
+def wants_generate(it: dict, s: studio.StudioSettings) -> bool:
+    mode = (it.get("adj") or {}).get("generate", "default")
+    if mode in ("on", "off"):
+        return mode == "on"
+    return bool(s.ai_generate)
+
+
+def _variant(it: dict) -> int:
+    try:
+        return int((it.get("adj") or {}).get("variant", 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 def _completed_files(item_id: str) -> tuple[Path, Path]:
@@ -254,13 +269,14 @@ def _complete_car(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Stu
             update(it["id"], ai_completed=False)
         return photo, mask, mask_file
     cf, cm = _completed_files(it["id"])
-    key = f"{sides}|{s.ai_prompt}|{mask_file.stat().st_mtime:.0f}"
+    v = _variant(it)
+    key = f"{sides}|{s.ai_prompt}|{mask_file.stat().st_mtime:.0f}" + (f"|v{v}" if v else "")
     if cf.exists() and cm.exists() and it.get("complete_key") == key:
         out, cmask = Image.open(cf).convert("RGB"), Image.open(cm).convert("L")
     else:
         update(it["id"], status="completing", progress=0.0)
         _free_for("complete")
-        out = complete.complete(photo, mask, sides, prompt=s.ai_prompt,
+        out = complete.complete(photo, mask, sides, prompt=s.ai_prompt, seed=7 + 1000 * v,
                                 progress=lambda x: update(it["id"], progress=round(x, 2)))
         if out is None:
             return photo, mask, mask_file
@@ -289,7 +305,8 @@ def _relit_photo(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Stud
     if not relight.status()["ready"]:
         return None
     mask_file = mask_file or MASKS_DIR / f"{it['id']}.png"
-    key = f"{relight.METHOD}-{s.ai_quality}-{s.ai_detail}-{mask_file.name}-{mask_file.stat().st_mtime:.0f}"
+    v = _variant(it)
+    key = f"{relight.METHOD}-{s.ai_quality}-{s.ai_detail}-{mask_file.name}-{mask_file.stat().st_mtime:.0f}" + (f"-v{v}" if v else "")
     f = RELIT_DIR / f"{it['id']}.jpg"
     if f.exists() and it.get("relit_key") == key:
         im = Image.open(f)
@@ -297,18 +314,50 @@ def _relit_photo(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Stud
         if im.size == photo.size:
             return im.convert("RGB")
     raw = RELIT_DIR / f"{it['id']}_raw.png"
-    raw_key = f"{relight.METHOD}-{s.ai_quality}-{mask_file.name}-{mask_file.stat().st_mtime:.0f}"
+    raw_key = f"{relight.METHOD}-{s.ai_quality}-{mask_file.name}-{mask_file.stat().st_mtime:.0f}" + (f"-v{v}" if v else "")
     if it.get("relit_raw_key") != raw_key:
         raw.unlink(missing_ok=True)
     if not raw.exists():
         update(it["id"], status="relighting", progress=0.0)
         _free_for("relight")
-    out = relight.relight(photo, mask, quality=s.ai_quality, detail=s.ai_detail,
+    out = relight.relight(photo, mask, quality=s.ai_quality, detail=s.ai_detail, seed=12345 + 1000 * v,
                           progress=lambda x: update(it["id"], progress=round(x, 2)), raw_cache=raw)
     update(it["id"], relit_raw_key=raw_key)
     out.save(f, quality=95)
     update(it["id"], relit_key=key, relit_mask=mask_file.name)
     return out
+
+
+def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.StudioSettings) -> Image.Image | None:
+    """AI Generate: the whole studio picture painted by the AI (cached), or None when off."""
+    from . import generate
+    if not wants_generate(it, s) or not generate.status()["ready"]:
+        if it.get("ai_generated"):
+            update(it["id"], ai_generated=False)
+        return None
+    import hashlib
+    from dataclasses import replace
+    adj = studio.ItemAdjust.from_dict(it.get("adj"))
+    # the layout: the car placed in the empty studio, without logo, watermark or plate badges
+    layout = studio.render(photo, mask, replace(s, logo_mode="none", watermark=False), replace(adj, plates=[]))
+    final = studio.render(photo, mask, s, adj)
+    v = _variant(it)
+    h = hashlib.sha1(layout.resize((200, 120)).tobytes())
+    h.update(f"{generate.METHOD}|{s.ai_quality}|{s.gen_prompt}|{v}".encode())
+    key = h.hexdigest()
+    f = GENERATED_DIR / f"{it['id']}.png"
+    if f.exists() and it.get("gen_key") == key:
+        gen = Image.open(f).convert("RGB")
+    else:
+        update(it["id"], status="generating", progress=0.0)
+        _free_for("generate")
+        gen = generate.generate(layout, prompt=s.gen_prompt, quality=s.ai_quality, seed=2024 + 1000 * v,
+                                progress=lambda x: update(it["id"], progress=round(x, 2)))
+        GENERATED_DIR.mkdir(parents=True, exist_ok=True)
+        gen.save(f)
+        update(it["id"], gen_key=key)
+    update(it["id"], ai_generated=True, status="rendering")
+    return generate.finish(gen, layout, final, layout.info["car_alpha"])
 
 
 def _cut_only(item_id: str) -> None:
@@ -330,9 +379,11 @@ def _render(item_id: str) -> None:
         t.save(thumb_src, quality=85)
     mask = _load_mask(it, photo, s)
     photo, mask, mask_file = _complete_car(get(item_id), photo, mask, s)
-    relit = _relit_photo(get(item_id), photo, mask, s, mask_file)
-    update(item_id, status="rendering")
-    out = studio.render(relit or photo, mask, s, studio.ItemAdjust.from_dict(it.get("adj")), relit=relit is not None)
+    out = _generated(get(item_id), photo, mask, s)
+    if out is None:
+        relit = _relit_photo(get(item_id), photo, mask, s, mask_file)
+        update(item_id, status="rendering")
+        out = studio.render(relit or photo, mask, s, studio.ItemAdjust.from_dict(it.get("adj")), relit=relit is not None)
     out.save(output_path(item_id), quality=s.jpeg_quality, optimize=True)
     t = out.copy()
     t.thumbnail((480, 480))
@@ -447,7 +498,7 @@ def _worker() -> None:
 def start_worker() -> None:
     # resume anything that was unfinished when the app was closed
     with _lock:
-        pending = [i["id"] for i in _items.values() if i["status"] in ("queued", "cutting", "completing", "relighting", "rendering")]
+        pending = [i["id"] for i in _items.values() if i["status"] in ("queued", "cutting", "completing", "generating", "relighting", "rendering")]
     for iid in pending:
         enqueue("process", iid)
     threading.Thread(target=_worker, daemon=True).start()
