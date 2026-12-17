@@ -95,6 +95,11 @@
         <div class="ai-box" id="gen-box">
           <div class="row"><label>AI draws the whole picture</label><input type="checkbox" name="ai_generate"></div>
           <p class="hint" id="generate-note"></p>
+          <div class="row"><label>Studio</label>
+            <select name="gen_scene">
+              <option value="ai">AI-drawn studio room (most realistic)</option>
+              <option value="studio">The same fixed studio for every car</option>
+            </select></div>
           <label class="stack-label">Prompt (the same for every car; leave empty for the built-in one)</label>
           <textarea name="gen_prompt" rows="3" maxlength="600"></textarea>
           <p class="hint">The AI paints a new studio photograph of each car from its photo: car, studio light, reflections and turntable in one picture, like a real studio shot. The car keeps its shape, angle and paint colour; your logo, watermark and plate badge are added sharp afterwards. Small details such as badges and trim can come out different, so these pictures are marked “AI-generated · check”. When this is on, AI Studio Lighting below is not needed and is skipped.</p>
