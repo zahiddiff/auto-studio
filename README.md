@@ -11,9 +11,11 @@ number plate with your badge, and exports the pictures named by car.
 
 - **Download Library on first start.** The app downloads the AI models it needs (with progress, resume and
   checksum check), then works fully offline.
-- **Studio generator.** Wall, floor, turntable, contact shadows and reflection. Nine ready-made studio designs
-  (Classic studio, White infinity, Showroom lights, Spotlight, Dark studio, Warm studio, Concrete loft, Wood panels,
-  Blue night) plus custom colours, wall looks, sizes (16:10, 4:3, 16:9, 1:1, 5:3) and car position.
+- **Studio generator.** Wall, floor, turntable, contact shadows and reflection. Nine ready-made designs, each a
+  name design on the wall with a studio lighting (Classic, Bright minimal, Showroom sign, Spotlight, Warm emblem,
+  Cool underline, Evening neon, 3D sign, Clean white). Six lightings: soft, bright, warm, cool daylight, spotlight,
+  dramatic; with AI Generate the AI paints the studio in that light. Plus custom colours, sizes (16:10, 4:3, 16:9,
+  1:1, 5:3) and car position.
 - **Studio editor.** In the live preview, drag the logo, the watermark, the wall / floor line and the turntable
   with the mouse; drag a corner dot to resize the logo or watermark.
 - **Your logo, many designs.** Upload a PNG logo, or type your dealership name and pick a design: Script,

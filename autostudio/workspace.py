@@ -352,7 +352,7 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
         clean, s = replace(clean, auto_tone=False), replace(s, auto_tone=False)
         # plate covers etc. were for the photo; a little smaller, as the AI tends to draw the car larger
         adj = studio.ItemAdjust(scale=adj.scale * 0.9, dx=adj.dx, dy=adj.dy)
-        prompt = (s.gen_prompt or generate.NEW_PROMPT).replace("{desc}", desc).replace("{room}", generate.room_words(s))
+        prompt = (s.gen_prompt or generate.NEW_PROMPT).replace("{desc}", desc).replace("{room}", generate.room_words(s)).replace("{light}", generate.light_words(s))
         update(it["id"], ai_desc=desc, ai_body=body)
     # the layout: the car placed in the empty studio, without logo, watermark or plate badges
     layout = studio.render(photo, mask, clean, replace(adj, plates=[]))

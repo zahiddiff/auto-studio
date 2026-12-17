@@ -527,7 +527,7 @@ function fillForm(s) {
     else inp.value = v;
   }
   $$(".presets button").forEach(b => b.classList.toggle("on", b.dataset.preset === s.preset));
-  const pk = [s.logo_mode, s.logo_file, s.logo_text, s.logo_tagline, s.logo_style, s.logo_color, s.tagline_color, s.logo_font, s.tagline_font, s.size].join("|");
+  const pk = [s.logo_mode, s.logo_file, s.logo_text, s.logo_tagline, s.logo_color, s.tagline_color, s.logo_font, s.tagline_font, s.size].join("|");
   if (pk !== fillForm.presetKey) {
     fillForm.presetKey = pk;
     $$(".presets button").forEach(b => ($("img", b).src = `/api/preset-preview?name=${b.dataset.preset}&t=${Date.now()}`));
@@ -730,9 +730,9 @@ $("#btn-recut").onclick = async () => {
     b.onclick = () => saveSettings({ preset: name, apply_preset: true });
     pre.append(b);
   }
-  const wallSel = $("#wall-styles");
-  for (const [k, label] of Object.entries(info.wall_styles || {})) {
-    const o = el("option", "", label); o.value = k; wallSel.append(o);
+  const lightSel = $("#lightings");
+  for (const [k, label] of Object.entries(info.lightings || {})) {
+    const o = el("option", "", label); o.value = k; lightSel.append(o);
   }
   await pollLibrary();
   const want = location.hash.slice(1);
