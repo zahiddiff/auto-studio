@@ -58,15 +58,23 @@ def studio_light(car: Image.Image, strength: float = 0.6) -> Image.Image:
     def medians(sel):
         return np.array([np.median(rgb[..., c][sel]) for c in range(3)]) + 1e-3
     k = min(1.0, strength * 1.3)
-    gw = medians(m)
-    g1 = np.clip(gw.mean() / gw, 0.4, 2.5)
-    rgb = rgb * (1 + (g1 - 1) * k)[None, None, :]
+    # The light's colour is read from the car's darker parts (tyres, grille, trim, window
+    # interiors): a colour cast (orange street light, blue shade) tints them too, while
+    # coloured paint (a yellow or red car) leaves them neutral. Averaging the whole car
+    # instead would "correct" a yellow car to blue.
+    lum0 = rgb.mean(axis=2)
+    lo, hi = np.percentile(lum0[m], [3, 35])
+    dark = m & (lum0 >= max(lo, 0.03)) & (lum0 <= hi)
+    if dark.sum() > 300:
+        gd = medians(dark)
+        g1 = np.clip(gd.mean() / gd, 0.5, 2.2)
+        rgb = rgb * (1 + (g1 - 1) * k)[None, None, :]
     mx, mn = rgb.max(axis=2), rgb.min(axis=2)
     sat = (mx - mn) / np.maximum(mx, eps)
     neutral = m & (sat < 0.2) & (mx > 0.06) & (mx < 0.97)
     if neutral.sum() > 300:
         nm = medians(neutral)
-        g2 = np.clip(nm.mean() / nm, 0.7, 1.4)
+        g2 = np.clip(nm.mean() / nm, 0.8, 1.25)
         rgb = rgb * (1 + (g2 - 1) * k)[None, None, :]
 
     # ---- 2. flatten large-scale illumination (shadows) in log-luminance
@@ -114,3 +122,44 @@ def studio_light(car: Image.Image, strength: float = 0.6) -> Image.Image:
     img = Image.fromarray((out * 255 + 0.5).astype(np.uint8), "RGB")
     img.putalpha(car.getchannel("A"))
     return img
+
+
+def lighting_report(photo: Image.Image, mask: Image.Image) -> dict:
+    """How badly lit is the car? Used by 'AI lighting: only photos that need it'.
+    Returns {score 0..1, reasons [...]} from the car pixels only:
+    - colour cast (orange street light, blue shade),
+    - a dark photo.
+    Tree-shadow patches can't be told apart reliably from a car's own dark parts (windows,
+    tyres, grille), so for those the user turns AI lighting on per photo."""
+    k = 600 / max(photo.size)
+    if k < 1:
+        size = (max(1, int(photo.width * k)), max(1, int(photo.height * k)))
+        photo, mask = photo.resize(size, Image.BILINEAR), mask.resize(size, Image.BILINEAR)
+    rgb = np.asarray(photo.convert("RGB"), np.float32)
+    a = np.asarray(mask.convert("L"), np.float32) / 255.0
+    m = a > 0.6
+    if m.sum() < 500:
+        return {"score": 0.0, "reasons": []}
+    px = rgb[m]
+    lum = px.mean(axis=1)
+    reasons, parts = [], []
+
+    # colour cast: grey-world over the car (a red car is red everywhere, so use the neutral pixels)
+    sat = (px.max(1) - px.min(1)) / (px.max(1) + 40.0)
+    neu = px[(sat < 0.25) & (lum > 30) & (lum < 240)]
+    if len(neu) > 200:
+        mean = neu.mean(axis=0) + 1.0
+        cast = float(np.abs(np.log(mean / mean.mean())).max())
+    else:
+        cast = 0.0
+    parts.append(np.clip((cast - 0.07) / 0.09, 0, 1))
+    if cast > 0.13:
+        reasons.append("colour cast")
+
+    med = float(np.median(lum))
+    parts.append(np.clip((75 - med) / 40, 0, 1))
+    if med < 65:
+        reasons.append("dark photo")
+
+    score = float(max(parts))
+    return {"score": round(score, 2), "reasons": reasons, "cast": round(cast, 3), "median": round(med, 1)}

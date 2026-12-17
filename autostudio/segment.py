@@ -65,6 +65,12 @@ def _session(model_id: str):
         return _sessions[model_id]
 
 
+def unload() -> None:
+    with _lock:
+        _sessions.clear()
+    gc.collect()
+
+
 def auto_model() -> str:
     """Best model this PC can run: BiRefNet with a GPU or 16 GB RAM, else ISNet."""
     strong = bool(library.gpu_providers()) or total_ram_gb() >= 15

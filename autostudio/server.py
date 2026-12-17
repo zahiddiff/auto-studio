@@ -11,7 +11,9 @@ from fastapi import Body, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import identify, library, segment, studio, workspace
+from PIL import Image
+
+from . import identify, library, logos, segment, studio, workspace
 from .config import APP_NAME, APP_VERSION, BRAND_DIR, EXPORTS_DIR, GITHUB_URL, OUTPUTS_DIR, STATIC_DIR
 
 @asynccontextmanager
@@ -38,7 +40,35 @@ def info():
         "os": platform.system(), "ram_gb": round(segment.total_ram_gb(), 1),
         "gpu": library.gpu_providers(), "presets": studio.PRESETS, "sizes": list(studio.SIZES),
         "identify_warning": identify.WARNING,
+        "logo_styles": logos.STYLES, "fonts": {k: v[2] for k, v in logos.FONTS.items()},
     }
+
+
+@app.get("/api/relight-status")
+def relight_status():
+    from . import complete, relight
+    return {**relight.status(), "complete": complete.status(), "default_prompt": complete.PROMPT}
+
+
+@app.get("/api/logo-preview")
+def logo_preview(style: str = "script"):
+    """Small preview of a logo design using the current name, colours and fonts."""
+    s = workspace.get_settings()
+    img = logos.render_logo(style, s.logo_text or "My Motors", s.logo_tagline, s.logo_color, s.tagline_color,
+                            s.logo_font, s.tagline_font, size=90)
+    bg = Image.new("RGBA", (img.width + 40, img.height + 30),
+                   (58, 61, 66, 255) if style == "neon" else (228, 231, 234, 255))
+    bg.alpha_composite(img, (20, 15))
+    bg.thumbnail((360, 160))
+    buf = io.BytesIO()
+    bg.convert("RGB").save(buf, "JPEG", quality=88)
+    return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/generate-all")
+def generate_all(d: dict = Body(default={})):
+    _require_ready()
+    return workspace.generate_all(d.get("ids"), bool(d.get("force_relight")))
 
 
 # ---------------------------------------------------------------- download library
@@ -108,7 +138,6 @@ def put_settings(d: dict = Body(...)):
 async def upload_logo(file: UploadFile = File(...)):
     data = await file.read()
     try:
-        from PIL import Image
         im = Image.open(io.BytesIO(data))
         im.load()
     except Exception:
@@ -137,13 +166,10 @@ def preview(item_id: str = ""):
         except KeyError:
             raise HTTPException(404)
         from .config import MASKS_DIR
-        mp = MASKS_DIR / f"{item_id}.png"
-        if not mp.exists():
+        if not (MASKS_DIR / f"{item_id}.png").exists():
             raise HTTPException(409, "This photo is still being cut out.")
-        from PIL import Image
-        photo = studio.load_photo(workspace.original_path(it))
-        mask = Image.open(mp)
-        img = studio.render(photo, mask, s, studio.ItemAdjust.from_dict(it.get("adj")))
+        photo, mask, _, relit = workspace.render_inputs(it, s)
+        img = studio.render(photo, mask, s, studio.ItemAdjust.from_dict(it.get("adj")), relit=relit)
     else:
         img = studio.render_scene(s)
     img.thumbnail((1280, 1280))
@@ -165,9 +191,11 @@ async def upload(files: list[UploadFile] = File(...)):
     added, errors = [], []
     for f in files:
         try:
-            added.append(workspace.add_photo(f.filename or "photo.jpg", data=await f.read()))
+            added.append(workspace.add_photo(f.filename or "photo.jpg", data=await f.read(), queue_it=False))
         except ValueError as e:
             errors.append(str(e))
+    if added:
+        workspace.generate_all([a["id"] for a in added])
     return {"added": added, "errors": errors}
 
 

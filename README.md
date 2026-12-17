@@ -13,17 +13,31 @@ number plate with your badge, and exports the pictures named by car.
   checksum check), then works fully offline.
 - **Studio generator.** Wall, floor, turntable, contact shadows and reflection. Four presets (classic, bright,
   dark, warm) plus custom colours, sizes (16:10, 4:3, 16:9, 1:1, 5:3) and car position.
-- **Your logo.** Upload a PNG logo or type a text logo (name + tagline, your colours) and place it on the wall.
+- **Your logo, many designs.** Upload a PNG logo, or type your dealership name and pick a design: Script,
+  Underline, Box, Outline, Neon, Emblem or Minimal, with 10 fonts. Print it on the wall or mount it as a 3D sign.
   Optional watermark.
+- **Bad roadside photos fixed.** Every car is colour-balanced and evenly lit like in a studio (shadows from trees,
+  orange street light and dark photos are corrected). Optional **AI Studio Lighting** (IC-Light) re-lights the
+  car with soft studio top light for the most realistic result.
+- **Odd angles and cut-off cars.** Straighten slider (±20°), mirror, size and position per photo. When part of
+  the car is outside the photo (close-ups, listing screenshots), **AI Complete** draws the missing part so the
+  whole car stands in the studio. Those pictures are marked **"AI-completed · check"**: the drawn part is invented
+  by the AI, so check it before publishing (or switch it off for that photo). Without AI Complete, a cut-off car
+  runs out of the picture on that side instead of ending in a hard edge.
+- **Full AI by default.** When the AI models are installed, every photo gets AI Studio Lighting and every
+  cut-off car gets AI Complete, with one fixed prompt for all cars (editable in Studio settings). You can limit
+  AI lighting to badly lit photos only (dark or street-light colour), or switch AI off per photo.
 - **Number-plate cover.** Drag a box over the plate and it becomes a badge with your name or logo.
-- **Batch processing.** Drag & drop, or import a whole folder. A background queue processes everything,
-  and finished cut-outs are cached so changing the studio style re-renders in under a second per photo.
+- **Bulk "Generate all".** Drag & drop, or import a whole folder, then press **Generate all**. A progress bar shows
+  how many are done and the time left. Cut-outs and AI lighting are cached, so changing the studio style or logo
+  re-renders in under a second per photo.
 - **Car identification and renaming.** The AI suggests make and model. Rename one photo or many at once, and
   exports are named `Hyundai_Grandeur_2023_01.jpg`, … ⚠ *The app warns that AI names can be wrong; always check.*
   Every name you confirm is remembered, so the app recognises your stock better over time (including models
   newer than the AI's training data).
-- **Honest pictures.** The car's own pixels are never repainted by a generative model, so scratches, trims and
-  colours stay exactly as they are. Only the background is replaced.
+- **Honest pictures.** Without AI lighting the car's own pixels are only colour- and light-corrected, never
+  repainted. With AI lighting on, the new light comes from the AI but every fine detail (scratches, badges, trims)
+  and the paint colour are copied back from your original photo.
 
 ## AI models used
 
@@ -34,10 +48,13 @@ number plate with your badge, and exports the pictures named by car.
 | Background removal (faster, optional) | **BiRefNet Lite** (Swin-Tiny) | 224 MB | MIT |
 | Car identification | **OpenAI CLIP ViT-B/16** (zero-shot) | 599 MB | MIT |
 | Car identification (more accurate, optional) | **OpenAI CLIP ViT-L/14** | 1.7 GB | MIT |
+| AI Studio Lighting (optional) | **IC-Light fc** (lllyasviel) on **Realistic Vision V5.1** (Stable Diffusion 1.5) | 3.85 GB | Apache-2.0 / CreativeML OpenRAIL-M |
+| AI Complete (optional) | **Realistic Vision V5.1 inpainting** (Stable Diffusion 1.5) | 2.1 GB | CreativeML OpenRAIL-M |
 
-All models run through **ONNX Runtime** (CPU by default; GPU with the optional plugin). The studio scene itself
-is rendered by the app (no image-generation model), which keeps every picture consistent across your whole stock,
-like a real studio.
+Background removal and identification run through **ONNX Runtime** (CPU by default; GPU with the optional plugin).
+AI Studio Lighting runs through PyTorch + diffusers (the "AI lighting" plugin, about 2.5 GB, installed from the
+Download Library). The studio scene itself is rendered by the app (no image-generation model), which keeps every
+picture consistent across your whole stock, like a real studio.
 
 ## PC requirements
 
@@ -50,6 +67,19 @@ like a real studio.
 | Disk | 3 GB free + space for photos | 6 GB free (all optional models) + SSD |
 | Software | Python 3.10–3.13 | |
 | Internet | only for the first download of the models | |
+
+**With the AI features** (AI Studio Lighting + AI Complete, optional but on by default once installed):
+
+| | Minimum | Recommended |
+|---|---|---|
+| GPU | NVIDIA, 6 GB VRAM (GTX 1660 / RTX 2060) | NVIDIA RTX 3060 12 GB or better |
+| RAM | 16 GB | 16–32 GB |
+| Disk | +9 GB (both AI models + plugin) | SSD |
+| Speed (estimated, not yet measured on a GPU) | about 15–30 s per photo | about 5–15 s per photo |
+
+Without an NVIDIA GPU, AI lighting also works on the CPU (12+ GB RAM), but it takes about 5–10 minutes per photo on Normal quality (about 2 minutes on Draft);
+1,000 photos would take several days. AI Complete adds about 3–4 minutes per cut-off car on the CPU
+(roughly 5–15 s on an NVIDIA GPU, estimated). Apple Silicon Macs use the GPU through MPS (roughly 1 minute per photo; not measured).
 
 Measured speed per photo on a 4-core CPU: ISNet ≈ 1.5 s, BiRefNet Lite ≈ 10 s, BiRefNet General ≈ 17 s (peak RAM
 about 1 GB, 7.5 GB and 9 GB). Placing a cut-out in the studio takes about 0.5 s. With the GPU plugin,
@@ -70,7 +100,7 @@ General on CPU (fine overnight).
 ```
 
 On first start, the **Download Library** opens: click **Download all required** (about 780 MB). Optional upgrades
-(BiRefNet, CLIP ViT-L/14, GPU plugin) can be added later from the same screen.
+(BiRefNet, CLIP ViT-L/14, GPU plugin, AI Studio Lighting) can be added later from the same screen.
 
 All data (models, photos, results, exports) lives in the `data/` folder next to the app. Set the
 `AUTOSTUDIO_DATA` environment variable to move it. The list of car names the AI can choose from is
@@ -78,11 +108,12 @@ All data (models, photos, results, exports) lives in the `data/` folder next to 
 
 ## How to use
 
-1. **Studio settings:** pick a style, type or upload your logo, set the plate-badge colour. The live preview
-   shows the result.
-2. **Photos:** add photos or import a folder. They are processed automatically.
+1. **Studio settings:** pick a style, type your dealership name and choose a logo design (or upload a logo),
+   set the plate-badge colour, and turn on AI Studio Lighting if it is installed. The live preview shows the result.
+2. **Photos:** add photos or import a folder, then press **Generate all**.
 3. Select photos of one car → **Identify as one car** → check the suggestion → **Rename…**
-4. Click a photo to fine-tune size and position, draw a plate cover, or download it.
+4. Click a photo to fine-tune size, position, brightness and straightness, mirror it, draw a plate cover, or
+   download it.
 5. **Export:** all finished pictures are saved to a folder named by car, plus a ZIP.
 
 ## Tips for the best results
@@ -99,6 +130,10 @@ autostudio/
   library.py     Download Library: model downloads, GPU plugin install
   segment.py     background removal (BiRefNet / ISNet, ONNX)
   studio.py      studio scene renderer and compositing (shadows, reflection, logo, plate badge)
+  lightfix.py    classic lighting correction (white balance, shadow flattening, exposure)
+  relight.py     AI Studio Lighting (IC-Light) with detail and colour transfer from the original
+  complete.py    AI Complete: draws the cut-off part of a car (Stable Diffusion inpainting)
+  logos.py       text-logo designs and fonts
   identify.py    car identification (CLIP zero-shot + memory of confirmed names)
   workspace.py   photo list, background job queue, export
   static/        the user interface (HTML/CSS/JS)
@@ -108,4 +143,8 @@ autostudio/
 ## Credits
 
 BiRefNet (Zheng Peng et al., MIT) · DIS / ISNet (Xuebin Qin et al., Apache-2.0) · OpenAI CLIP (MIT) ·
+IC-Light (Lvmin Zhang, Apache-2.0) · Realistic Vision V5.1 and its inpainting version (SG161222,
+CreativeML OpenRAIL-M) ·
 ONNX model conversions hosted by the rembg and clip-as-service projects.
+Fonts (SIL Open Font License, see `autostudio/assets/fonts/FONTS.txt` and `OFL.txt`): Montserrat, Bebas Neue, Anton,
+Playfair Display, Orbitron, Righteous, Great Vibes, Kaushan Script, Pacifico.

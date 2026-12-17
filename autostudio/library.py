@@ -65,6 +65,9 @@ def is_installed(item: dict) -> bool:
         return True
     if item["id"] == "gpu-acceleration":
         return bool(gpu_providers())
+    if item["id"] == "ai-lighting":
+        import importlib.util
+        return all(importlib.util.find_spec(m) is not None for m in ("torch", "diffusers", "transformers"))
     return False
 
 
@@ -102,8 +105,8 @@ def _set(item_id: str, **kw) -> None:
         _state.setdefault(item_id, {}).update(kw)
 
 
-def _md5(path: Path) -> str:
-    h = hashlib.md5()
+def _hash(path: Path, algo: str) -> str:
+    h = hashlib.new(algo)
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(CHUNK * 4), b""):
             h.update(chunk)
@@ -141,7 +144,7 @@ def _download_file(item_id: str, f: dict, done_before: int, total: int) -> None:
     if part.stat().st_size != f["size"]:
         raise IOError(f"Download incomplete for {f['path']} ({part.stat().st_size} of {f['size']} bytes). Press Download to resume.")
     _set(item_id, status="working", stage="verifying")
-    if f.get("md5") and _md5(part) != f["md5"]:
+    if (f.get("md5") and _hash(part, "md5") != f["md5"]) or (f.get("sha256") and _hash(part, "sha256") != f["sha256"]):
         part.unlink(missing_ok=True)
         raise IOError(f"Checksum mismatch for {f['path']}; the file was deleted, please download again.")
     part.replace(dest)
@@ -173,7 +176,42 @@ def _pip(args: list[str], item_id: str) -> None:
         raise RuntimeError(f"pip {' '.join(args)} failed (see log)")
 
 
+def nvidia_gpu() -> str:
+    """Name of the NVIDIA graphics card, or '' if none (uses nvidia-smi, installed with the driver)."""
+    import shutil
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return ""
+    try:
+        out = subprocess.run([exe, "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True,
+                             timeout=10)
+        return out.stdout.strip().splitlines()[0] if out.returncode == 0 and out.stdout.strip() else ""
+    except Exception:
+        return ""
+
+
+def _torch_index() -> str | None:
+    """Pick the PyTorch build: CUDA for NVIDIA cards, CPU otherwise (Mac: default build with Metal)."""
+    if _os_key() == "darwin":
+        return None
+    gpu = nvidia_gpu()
+    if not gpu:
+        return "https://download.pytorch.org/whl/cpu"
+    if "RTX 50" in gpu.upper() or "BLACKWELL" in gpu.upper():
+        return "https://download.pytorch.org/whl/cu128"  # RTX 50 series needs CUDA 12.8
+    return "https://download.pytorch.org/whl/cu126"
+
+
 def _install_plugin(item: dict) -> None:
+    if item["id"] == "ai-lighting":
+        idx = _torch_index()
+        _set(item["id"], stage="installing PyTorch" + (f" ({nvidia_gpu()})" if nvidia_gpu() else ""))
+        _pip(["install", "--upgrade", "torch"] + (["--index-url", idx] if idx else []), item["id"])
+        _set(item["id"], stage="installing diffusers")
+        _pip(["install", "--upgrade", "diffusers>=0.30", "transformers>=4.44", "accelerate", "safetensors"],
+             item["id"])
+        _set(item["id"], restart_needed=True)
+        return
     pkg = item["packages"].get(_os_key(), "")
     if not pkg:
         raise RuntimeError("This plugin is not available on this operating system.")

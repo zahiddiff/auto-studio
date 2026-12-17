@@ -23,12 +23,16 @@ DB_FILE = WORKSPACE_DIR / "items.json"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 EMB_DIR = WORKSPACE_DIR / "embeddings"
 EMB_DIR.mkdir(parents=True, exist_ok=True)
+RELIT_DIR = WORKSPACE_DIR / "relit"
+COMPLETED_DIR = WORKSPACE_DIR / "completed"   # photos with the cut-off part of the car drawn by AI
+RELIT_DIR.mkdir(parents=True, exist_ok=True)
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 
 _lock = threading.RLock()
 _items: dict[str, dict] = {i["id"]: i for i in read_json(DB_FILE, [])}
 _jobs: "queue.Queue[tuple[str, str, dict]]" = queue.Queue()
 _current: dict = {}
+_batch: dict = {}  # bulk "Generate all" progress: ids, started, done
 
 
 # ---------------------------------------------------------------- settings
@@ -73,7 +77,7 @@ def update(item_id: str, **kw) -> dict:
         return dict(it)
 
 
-def add_photo(src_name: str, data: bytes | None = None, src_path: Path | None = None) -> dict:
+def add_photo(src_name: str, data: bytes | None = None, src_path: Path | None = None, queue_it: bool = True) -> dict:
     ext = Path(src_name).suffix.lower()
     if ext not in IMAGE_EXT:
         raise ValueError(f"{src_name}: not a supported image type")
@@ -95,7 +99,8 @@ def add_photo(src_name: str, data: bytes | None = None, src_path: Path | None = 
     with _lock:
         _items[iid] = it
         _save()
-    enqueue("process", iid)
+    if queue_it:
+        generate_all([iid])
     return dict(it)
 
 
@@ -103,15 +108,16 @@ def import_folder(folder: str) -> dict:
     p = Path(folder).expanduser()
     if not p.is_dir():
         raise ValueError(f"Folder not found: {folder}")
-    added, skipped = 0, 0
+    added, skipped = [], 0
     for f in sorted(p.rglob("*")):
         if f.is_file() and f.suffix.lower() in IMAGE_EXT:
             try:
-                add_photo(f.name, src_path=f)
-                added += 1
+                added.append(add_photo(f.name, src_path=f, queue_it=False)["id"])
             except ValueError:
                 skipped += 1
-    return {"added": added, "skipped": skipped}
+    if added:
+        generate_all(added)
+    return {"added": len(added), "skipped": skipped}
 
 
 def delete(item_id: str) -> None:
@@ -120,7 +126,8 @@ def delete(item_id: str) -> None:
         _save()
     if it:
         for p in (ORIGINALS_DIR / it["file"], MASKS_DIR / f"{item_id}.png", OUTPUTS_DIR / f"{item_id}.jpg",
-                  THUMBS_DIR / f"{item_id}.jpg", THUMBS_DIR / f"{item_id}_src.jpg", EMB_DIR / f"{item_id}.npy"):
+                  THUMBS_DIR / f"{item_id}.jpg", THUMBS_DIR / f"{item_id}_src.jpg", EMB_DIR / f"{item_id}.npy",
+                  RELIT_DIR / f"{item_id}.jpg", RELIT_DIR / f"{item_id}_raw.png", *_completed_files(item_id)):
             p.unlink(missing_ok=True)
 
 
@@ -139,9 +146,10 @@ def thumb_path(item_id: str, src: bool = False) -> Path:
 # ---------------------------------------------------------------- jobs
 
 def enqueue(kind: str, item_id: str, extra: dict | None = None) -> None:
-    if kind in ("process", "render"):
+    if kind in ("process", "render", "cut"):
         with _lock:
-            if item_id in _items:
+            # the photo being worked on right now keeps showing its live step
+            if item_id in _items and _current.get("item") != item_id:
                 _items[item_id]["status"] = "queued"
     _jobs.put((kind, item_id, extra or {}))
 
@@ -155,7 +163,8 @@ def queue_status() -> dict:
         counts: dict[str, int] = {}
         for it in _items.values():
             counts[it["status"]] = counts.get(it["status"], 0) + 1
-    return {"pending_jobs": _jobs.qsize(), "current": dict(_current), "counts": counts, "total": len(_items)}
+    return {"pending_jobs": _jobs.qsize(), "current": dict(_current), "counts": counts, "total": len(_items),
+            "batch": batch_status()}
 
 
 def _load_mask(it: dict, photo: Image.Image, settings: studio.StudioSettings) -> Image.Image:
@@ -166,9 +175,148 @@ def _load_mask(it: dict, photo: Image.Image, settings: studio.StudioSettings) ->
         if m.size == photo.size:
             return m
     update(it["id"], status="cutting")
+    _free_for("cut")
     m = segment.cutout_mask(photo, settings.seg_model)
     m.save(mp)
     return m
+
+
+def _free_for(stage: str) -> None:
+    """On PCs without a graphics card both big models don't fit in RAM together: swap them."""
+    from . import relight
+    if relight.device_name() in ("cuda", "mps"):
+        return
+    from . import complete
+    if stage == "cut":
+        relight.unload()
+        complete.unload()
+    elif stage == "complete":
+        segment.unload()
+        relight.unload()
+    else:
+        segment.unload()
+        complete.unload()
+
+
+def wants_ai(it: dict, s: studio.StudioSettings) -> bool:
+    """Should this photo get AI lighting? Per-photo choice first, then the studio setting.
+    In 'auto' scope only photos whose lighting report found a problem are relit."""
+    mode = (it.get("adj") or {}).get("ai", "default")
+    if mode in ("on", "off"):
+        return mode == "on"
+    if not s.ai_light:
+        return False
+    if s.ai_scope == "all":
+        return True
+    rep = it.get("light_report") or {}
+    return bool(rep.get("reasons"))
+
+
+def wants_complete(it: dict, s: studio.StudioSettings) -> bool:
+    mode = (it.get("adj") or {}).get("complete", "default")
+    if mode in ("on", "off"):
+        return mode == "on"
+    return bool(s.ai_complete)
+
+
+def _completed_files(item_id: str) -> tuple[Path, Path]:
+    return COMPLETED_DIR / f"{item_id}.jpg", MASKS_DIR / f"{item_id}_full.png"
+
+
+def render_inputs(it: dict, s: studio.StudioSettings) -> tuple[Image.Image, Image.Image, Path, bool]:
+    """Photo + mask to render from cached files only (for quick previews): the AI-completed
+    version when there is one, and the AI-lit version when available."""
+    cf, cm = _completed_files(it["id"])
+    if it.get("ai_completed") and wants_complete(it, s) and cf.exists() and cm.exists():
+        photo, mask_file = Image.open(cf).convert("RGB"), cm
+    else:
+        photo, mask_file = studio.load_photo(original_path(it)), MASKS_DIR / f"{it['id']}.png"
+    mask = Image.open(mask_file).convert("L")
+    relit_f = RELIT_DIR / f"{it['id']}.jpg"
+    relit = wants_ai(it, s) and relit_f.exists() and it.get("relit_mask") == mask_file.name
+    if relit:
+        im = Image.open(relit_f).convert("RGB")
+        if im.size == photo.size:
+            photo = im
+        else:
+            relit = False
+    return photo, mask, mask_file, relit
+
+
+def _complete_car(it: dict, photo: Image.Image, mask: Image.Image, s: studio.StudioSettings):
+    """If the car is cut off by the photo edge, let the AI draw the missing part (cached).
+    Returns (photo, mask, mask_file) to use from here on."""
+    mask_file = MASKS_DIR / f"{it['id']}.png"
+    sides = studio.cut_sides(np.asarray(mask, np.float32) / 255.0)
+    from . import complete
+    if not sides or not wants_complete(it, s) or not complete.status()["ready"]:
+        if it.get("ai_completed"):
+            update(it["id"], ai_completed=False)
+        return photo, mask, mask_file
+    cf, cm = _completed_files(it["id"])
+    key = f"{sides}|{s.ai_prompt}|{mask_file.stat().st_mtime:.0f}"
+    if cf.exists() and cm.exists() and it.get("complete_key") == key:
+        out, cmask = Image.open(cf).convert("RGB"), Image.open(cm).convert("L")
+    else:
+        update(it["id"], status="completing", progress=0.0)
+        _free_for("complete")
+        out = complete.complete(photo, mask, sides, prompt=s.ai_prompt,
+                                progress=lambda x: update(it["id"], progress=round(x, 2)))
+        if out is None:
+            return photo, mask, mask_file
+        COMPLETED_DIR.mkdir(parents=True, exist_ok=True)
+        out.save(cf, quality=95)
+        update(it["id"], status="cutting")
+        _free_for("cut")
+        cmask = segment.cutout_mask(out, s.seg_model)
+        cmask.save(cm)
+        update(it["id"], complete_key=key)
+    update(it["id"], ai_completed=True, cut_sides=sides)
+    return out, cmask, cm
+
+
+def _relit_photo(it: dict, photo: Image.Image, mask: Image.Image, s: studio.StudioSettings,
+                 mask_file: Path | None = None) -> Image.Image | None:
+    """Studio-lit version of the photo (cached), or None when AI lighting is off/unavailable."""
+    if "light_report" not in it:
+        from .lightfix import lighting_report
+        rep = lighting_report(photo, mask)
+        update(it["id"], light_report={"score": rep["score"], "reasons": rep["reasons"]})
+        it = get(it["id"])
+    if not wants_ai(it, s):
+        return None
+    from . import relight
+    if not relight.status()["ready"]:
+        return None
+    mask_file = mask_file or MASKS_DIR / f"{it['id']}.png"
+    key = f"{relight.METHOD}-{s.ai_quality}-{s.ai_detail}-{mask_file.name}-{mask_file.stat().st_mtime:.0f}"
+    f = RELIT_DIR / f"{it['id']}.jpg"
+    if f.exists() and it.get("relit_key") == key:
+        im = Image.open(f)
+        im.load()
+        if im.size == photo.size:
+            return im.convert("RGB")
+    raw = RELIT_DIR / f"{it['id']}_raw.png"
+    raw_key = f"{relight.METHOD}-{s.ai_quality}-{mask_file.name}-{mask_file.stat().st_mtime:.0f}"
+    if it.get("relit_raw_key") != raw_key:
+        raw.unlink(missing_ok=True)
+    if not raw.exists():
+        update(it["id"], status="relighting", progress=0.0)
+        _free_for("relight")
+    out = relight.relight(photo, mask, quality=s.ai_quality, detail=s.ai_detail,
+                          progress=lambda x: update(it["id"], progress=round(x, 2)), raw_cache=raw)
+    update(it["id"], relit_raw_key=raw_key)
+    out.save(f, quality=95)
+    update(it["id"], relit_key=key, relit_mask=mask_file.name)
+    return out
+
+
+def _cut_only(item_id: str) -> None:
+    it = get(item_id)
+    photo = studio.load_photo(original_path(it))
+    _load_mask(it, photo, get_settings())
+    if get(item_id)["status"] == "cutting":
+        update(item_id, status="queued")
 
 
 def _render(item_id: str) -> None:
@@ -181,13 +329,49 @@ def _render(item_id: str) -> None:
         t.thumbnail((480, 480))
         t.save(thumb_src, quality=85)
     mask = _load_mask(it, photo, s)
+    photo, mask, mask_file = _complete_car(get(item_id), photo, mask, s)
+    relit = _relit_photo(get(item_id), photo, mask, s, mask_file)
     update(item_id, status="rendering")
-    out = studio.render(photo, mask, s, studio.ItemAdjust.from_dict(it.get("adj")))
+    out = studio.render(relit or photo, mask, s, studio.ItemAdjust.from_dict(it.get("adj")), relit=relit is not None)
     out.save(output_path(item_id), quality=s.jpeg_quality, optimize=True)
     t = out.copy()
     t.thumbnail((480, 480))
     t.save(thumb_path(item_id), quality=85)
     update(item_id, status="done", error="", output=output_path(item_id).name, version=it.get("version", 0) + 1)
+    if _batch and item_id in _batch["ids"]:
+        _batch["done"] += 1
+
+
+def generate_all(ids: list[str] | None = None, force_relight: bool = False) -> dict:
+    """Bulk: cut out every photo first, then light + render them (one model swap on CPU-only PCs)."""
+    items = [i for i in list_items() if ids is None or i["id"] in ids]
+    if force_relight:
+        for i in items:
+            (RELIT_DIR / f"{i['id']}.jpg").unlink(missing_ok=True)
+    new_ids = {i["id"] for i in items}
+    if _batch and not batch_status().get("finished"):  # a batch is running: add to it
+        added = new_ids - _batch["ids"]
+        _batch["ids"] |= added
+        _batch["total"] += len(added)
+    else:
+        _batch.clear()
+        _batch.update(ids=new_ids, started=time.time(), done=0, total=len(items))
+    for i in items:
+        if not (MASKS_DIR / f"{i['id']}.png").exists():
+            enqueue("cut", i["id"])
+    for i in items:
+        enqueue("render", i["id"])
+    return {"count": len(items)}
+
+
+def batch_status() -> dict:
+    if not _batch:
+        return {}
+    done, total = _batch["done"], _batch["total"]
+    elapsed = time.time() - _batch["started"]
+    eta = elapsed / done * (total - done) if done else None
+    return {"done": done, "total": total, "elapsed": round(elapsed), "eta": round(eta) if eta else None,
+            "finished": done >= total}
 
 
 def embedding(item_id: str) -> np.ndarray:
@@ -239,6 +423,9 @@ def _worker() -> None:
             if kind in ("process", "render"):
                 if item_id in _items:
                     _render(item_id)
+            elif kind == "cut":
+                if item_id in _items:
+                    _cut_only(item_id)
             elif kind == "identify":
                 _identify(extra["ids"], extra["as_one_car"])
         except Exception as e:  # keep the worker alive, show the error on the item
@@ -260,7 +447,7 @@ def _worker() -> None:
 def start_worker() -> None:
     # resume anything that was unfinished when the app was closed
     with _lock:
-        pending = [i["id"] for i in _items.values() if i["status"] in ("queued", "cutting", "rendering")]
+        pending = [i["id"] for i in _items.values() if i["status"] in ("queued", "cutting", "completing", "relighting", "rendering")]
     for iid in pending:
         enqueue("process", iid)
     threading.Thread(target=_worker, daemon=True).start()
@@ -278,6 +465,13 @@ def reset_masks(ids: list[str]) -> None:
     for i in ids:
         (MASKS_DIR / f"{i}.png").unlink(missing_ok=True)
         (EMB_DIR / f"{i}.npy").unlink(missing_ok=True)
+        (RELIT_DIR / f"{i}.jpg").unlink(missing_ok=True)
+        (RELIT_DIR / f"{i}_raw.png").unlink(missing_ok=True)
+        for f in _completed_files(i):
+            f.unlink(missing_ok=True)
+        with _lock:
+            if i in _items:
+                _items[i].pop("light_report", None)
         enqueue("process", i)
 
 

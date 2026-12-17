@@ -54,7 +54,12 @@
       <button class="btn" id="btn-rerender">Re-render</button>
       <button class="btn danger" id="btn-delete" data-needs-sel>Delete</button>
       <span class="grow"></span>
-      <button class="btn primary" id="btn-export">Export ⬇</button>
+      <button class="btn primary" id="btn-generate" title="Cut out, light and place every photo (or only the selected ones) in the studio">⚡ Generate all</button>
+      <button class="btn" id="btn-export">Export ⬇</button>
+    </div>
+    <div class="batch" id="batch" hidden>
+      <div class="batch-top"><span id="batch-text"></span><span class="muted" id="batch-eta"></span></div>
+      <div class="bar"><div id="batch-bar"></div></div>
     </div>
     <div class="statusline" id="statusline"></div>
     <div class="dropzone" id="dropzone">
@@ -85,6 +90,30 @@
         <div class="row"><label>Wall / floor line</label><input type="range" name="horizon" min="0.4" max="0.8" step="0.01"></div>
         <div class="row"><label>Auto exposure</label><input type="checkbox" name="auto_tone"></div>
 
+        <h3>AI Studio Lighting</h3>
+        <div class="ai-box" id="ai-box">
+          <div class="row"><label>Use AI lighting</label><input type="checkbox" name="ai_light"></div>
+          <p class="hint" id="ai-note"></p>
+          <div class="row"><label>Use it on</label>
+            <select name="ai_scope">
+              <option value="auto">Only badly lit photos</option>
+              <option value="all">All photos</option>
+            </select></div>
+          <div class="row"><label>Quality</label>
+            <select name="ai_quality">
+              <option value="draft">Draft (fastest)</option>
+              <option value="normal">Normal</option>
+              <option value="best">Best (slowest)</option>
+            </select></div>
+          <div class="row"><label>Keep real detail</label><input type="range" name="ai_detail" min="0.5" max="1" step="0.05"></div>
+          <div class="row"><label>Complete cut-off cars</label><input type="checkbox" name="ai_complete"></div>
+          <p class="hint" id="complete-note"></p>
+          <label class="stack-label">AI prompt (the same for every car; leave empty for the built-in one)</label>
+          <textarea name="ai_prompt" rows="3" maxlength="600"></textarea>
+          <p class="hint">Re-lights each car like a studio shot: removes tree shadows, street-light colour and street reflections. Badges, wheels and scratches come from the real photo. “Only badly lit photos” picks dark and colour-cast (street light) photos automatically; for tree shadows, turn AI lighting on for that photo in its editor.</p>
+        </div>
+        <div class="row"><label>Light correction</label><input type="range" name="light_fix" min="0" max="1" step="0.05"></div>
+
         <h3>Dealership logo on the wall</h3>
         <div class="seg" id="logo-mode">
           <label><input type="radio" name="logo_mode" value="text"> Text logo</label>
@@ -92,11 +121,25 @@
           <label><input type="radio" name="logo_mode" value="none"> No logo</label>
         </div>
         <div class="logo-text-fields">
+          <div class="logo-styles" id="logo-styles"></div>
           <div class="row"><label>Name</label><input type="text" name="logo_text" maxlength="40"></div>
           <div class="row"><label>Small tagline</label><input type="text" name="logo_tagline" maxlength="30"></div>
           <div class="row"><label>Name colour</label><input type="color" name="logo_color"></div>
           <div class="row"><label>Tagline colour</label><input type="color" name="tagline_color"></div>
+          <div class="row"><label>Name font</label><select name="logo_font" id="fonts-main"></select></div>
+          <div class="row"><label>Tagline font</label><select name="tagline_font" id="fonts-tag"></select></div>
         </div>
+        <div class="row"><label>Look</label>
+          <div class="seg small">
+            <label><input type="radio" name="logo_mount" value="print"> Printed</label>
+            <label><input type="radio" name="logo_mount" value="sign"> 3D sign</label>
+          </div></div>
+        <div class="row"><label>Position</label>
+          <div class="seg small" id="logo-pos">
+            <button type="button" data-x="0.27" data-y="0.17">↖ Left</button>
+            <button type="button" data-x="0.5" data-y="0.15">↑ Centre</button>
+            <button type="button" data-x="0.70" data-y="0.17">↗ Right</button>
+          </div></div>
         <div class="logo-image-fields">
           <div class="row"><label>Logo file</label>
             <label class="btn small">Choose PNG…<input type="file" id="logo-file" accept="image/*" hidden></label>
@@ -179,7 +222,22 @@
       <div class="row"><label>Left ↔ right</label><input type="range" id="adj-dx" min="-0.25" max="0.25" step="0.005"></div>
       <div class="row"><label>Up ↕ down</label><input type="range" id="adj-dy" min="-0.15" max="0.1" step="0.005"></div>
       <div class="row"><label>Brightness</label><input type="range" id="adj-exposure" min="-1" max="1" step="0.05"></div>
+      <div class="row"><label>Straighten</label><input type="range" id="adj-rotate" min="-20" max="20" step="0.5"></div>
       <div class="row"><label>Mirror</label><input type="checkbox" id="adj-flip"></div>
+      <div class="row"><label>AI lighting</label>
+        <select id="adj-ai">
+          <option value="default">As in studio settings</option>
+          <option value="on">On for this photo</option>
+          <option value="off">Off for this photo</option>
+        </select></div>
+      <div class="row"><label>AI Complete</label>
+        <select id="adj-complete">
+          <option value="default">As in studio settings</option>
+          <option value="on">On for this photo</option>
+          <option value="off">Off for this photo</option>
+        </select></div>
+      <p class="hint" id="ed-light"></p>
+      <p class="warnbox" id="ed-completed" style="display:none">⚠ Part of this car was outside the photo and was drawn by AI. Check that it matches the real car before publishing, or set AI Complete to “Off for this photo”.</p>
       <button class="btn small" id="adj-reset">Reset position</button>
 
       <h3>Number-plate cover</h3>

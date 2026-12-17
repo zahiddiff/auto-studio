@@ -53,6 +53,10 @@ class StudioSettings:
     logo_x: float = 0.66          # logo centre, fraction of width
     logo_y: float = 0.17          # logo centre, fraction of height
     logo_w: float = 0.26          # logo width, fraction of image width
+    logo_style: str = "script"    # see logos.STYLES
+    logo_font: str = "montserrat" # see logos.FONTS
+    tagline_font: str = "greatvibes"
+    logo_mount: str = "print"     # "print" (painted on the wall) | "sign" (3D letters with shadow)
     # watermark bottom-right
     watermark: bool = True
     watermark_text: str = ""      # empty -> uses logo text
@@ -61,6 +65,12 @@ class StudioSettings:
     plate_color: str = "#d0202e"
     plate_text: str = ""          # empty -> uses logo text
     plate_use_logo: bool = False  # put the uploaded logo on the badge instead of text
+    ai_light: bool = True         # AI Studio Lighting (IC-Light), used when installed
+    ai_scope: str = "all"         # all photos | auto: only badly lit photos (dark / colour cast)
+    ai_complete: bool = True      # AI Complete: draw the cut-off part of a car (when installed)
+    ai_prompt: str = ""           # prompt for AI Complete, the same for every car ("" = built-in)
+    ai_quality: str = "normal"    # draft | normal | best
+    ai_detail: float = 1.0        # how much real photo detail to keep 0..1
     seg_model: str = "auto"         # auto | birefnet-general | birefnet-lite | isnet-general
     jpeg_quality: int = 92
 
@@ -74,7 +84,8 @@ class StudioSettings:
 
     def scene_key(self) -> str:
         keys = ["size", "wall", "floor", "turntable", "gloss", "horizon", "logo_mode", "logo_file", "logo_text",
-                "logo_tagline", "logo_color", "tagline_color", "logo_x", "logo_y", "logo_w"]
+                "logo_tagline", "logo_color", "tagline_color", "logo_x", "logo_y", "logo_w", "logo_style", "logo_font",
+                "tagline_font", "logo_mount"]
         logo_mtime = 0.0
         if self.logo_file and (BRAND_DIR / self.logo_file).exists():
             logo_mtime = (BRAND_DIR / self.logo_file).stat().st_mtime
@@ -89,6 +100,9 @@ class ItemAdjust:
     dy: float = 0.0          # vertical shift, fraction of height
     exposure: float = 0.0    # -1..1
     flip: bool = False
+    rotate: float = 0.0      # straighten a tilted photo, degrees
+    ai: str = "default"      # AI lighting for this photo: default (studio setting) | on | off
+    complete: str = "default"  # AI Complete for this photo: default | on | off
     plates: list = field(default_factory=list)  # [[x0,y0,x1,y1]] in output fractions
 
     @classmethod
@@ -141,40 +155,6 @@ def _font(kind: str, size: int):
         return ImageFont.load_default()
 
 
-def text_logo(text: str, tagline: str, color: str, tag_color: str, height: int = 260) -> Image.Image:
-    """Two-line logo: small slanted tagline above the left of a bold wordmark (RGBA)."""
-    main_f = _font("bold", height)
-    tag_f = _font("script", int(height * 0.45))
-    probe = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
-    pad = int(height * 0.1)
-
-    mb = probe.textbbox((0, 0), text or " ", font=main_f)
-    main = Image.new("RGBA", (mb[2] - mb[0] + pad * 2, mb[3] - mb[1] + pad * 2), (0, 0, 0, 0))
-    ImageDraw.Draw(main).text((pad - mb[0], pad - mb[1]), text, font=main_f, fill=color)
-
-    if not tagline:
-        return main.crop(main.getbbox() or (0, 0, *main.size))
-
-    tb = probe.textbbox((0, 0), tagline, font=tag_f)
-    tag = Image.new("RGBA", (tb[2] - tb[0] + pad * 2, tb[3] - tb[1] + pad * 2), (0, 0, 0, 0))
-    ImageDraw.Draw(tag).text((pad - tb[0], pad - tb[1]), tagline, font=tag_f, fill=tag_color)
-    tag = tag.rotate(9, resample=Image.BICUBIC, expand=True)
-    tag = tag.crop(tag.getbbox() or (0, 0, *tag.size))
-    # underline swoosh under the tagline, like a signature
-    sw = Image.new("RGBA", (tag.width + pad, max(4, height // 12)), (0, 0, 0, 0))
-    ImageDraw.Draw(sw).line((0, sw.height - 2, sw.width, 1), fill=tag_color, width=max(2, height // 40))
-
-    main = main.crop(main.getbbox() or (0, 0, *main.size))
-    overlap = int(tag.height * 0.18)
-    W = max(main.width, tag.width + int(height * 0.12))
-    H = tag.height + sw.height + main.height - overlap
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    img.alpha_composite(tag, (int(height * 0.06), 0))
-    img.alpha_composite(sw, (int(height * 0.02), tag.height - sw.height // 2))
-    img.alpha_composite(main, (0, tag.height + sw.height - overlap))
-    return img
-
-
 def brand_logo(s: StudioSettings) -> Image.Image | None:
     if s.logo_mode == "image" and s.logo_file:
         p = BRAND_DIR / s.logo_file
@@ -183,7 +163,9 @@ def brand_logo(s: StudioSettings) -> Image.Image | None:
             im.load()
             return im.convert("RGBA")
     if s.logo_mode in ("text", "image") and (s.logo_text or s.logo_tagline):
-        return text_logo(s.logo_text, s.logo_tagline, s.logo_color, s.tagline_color)
+        from .logos import render_logo
+        return render_logo(s.logo_style, s.logo_text, s.logo_tagline, s.logo_color, s.tagline_color,
+                           s.logo_font, s.tagline_font)
     return None
 
 
@@ -260,29 +242,44 @@ def render_scene(s: StudioSettings) -> Image.Image:
     img *= vig[..., None]
     scene = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB")
 
-    # --- logo painted on the wall
+    # --- logo on the wall (printed, or as a 3D sign casting a shadow)
     logo = brand_logo(s)
     if logo is not None:
-        lw = max(10, int(W * s.logo_w))
+        # size by the solid lettering, so a neon glow or sign padding does not make the text smaller
+        solid = logo.getchannel("A").point(lambda v: 255 if v > 150 else 0).getbbox()
+        core_w = (solid[2] - solid[0]) if solid else logo.width
+        lw = max(10, int(W * s.logo_w * logo.width / max(1, core_w)))
         lh = max(1, int(logo.height * lw / logo.width))
         if lh > hy * 0.6:
             lh = int(hy * 0.6)
             lw = int(logo.width * lh / logo.height)
-        logo = logo.resize((lw, lh), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.6))
-        a = np.asarray(logo.getchannel("A"), np.float32) / 255 * 0.93
+        logo = logo.resize((lw, lh), Image.LANCZOS)
         x0 = int(W * s.logo_x - lw / 2)
         y0 = int(H * s.logo_y - lh / 2)
         x0 = min(max(0, x0), W - lw)
         y0 = min(max(0, y0), max(0, hy - lh))
-        region = np.asarray(scene, np.float32)[y0:y0 + lh, x0:x0 + lw]
-        lrgb = np.asarray(logo.convert("RGB"), np.float32)
-        # take on the wall's lighting so the logo looks printed on it
-        shade = region.mean(axis=2, keepdims=True) / max(1.0, float(wall_c.mean()))
-        painted = lrgb * np.clip(shade, 0.6, 1.1)
-        out = region * (1 - a[..., None]) + painted * a[..., None]
-        arr = np.asarray(scene).copy()
-        arr[y0:y0 + lh, x0:x0 + lw] = np.clip(out, 0, 255).astype(np.uint8)
-        scene = Image.fromarray(arr)
+        glowing = s.logo_mode == "text" and s.logo_style == "neon"
+        if s.logo_mount == "sign" and not glowing:
+            from .logos import mount_as_sign
+            shadow, logo_s = mount_as_sign(logo, max(8.0, lh / 3))
+            pad = (logo_s.width - lw) // 3
+            canvas = scene.convert("RGBA")
+            _paste_clipped(canvas, shadow, x0 - pad, y0 - pad)
+            _paste_clipped(canvas, logo_s, x0 - pad, y0 - pad)
+            scene = canvas.convert("RGB")
+        else:
+            if not glowing:
+                logo = logo.filter(ImageFilter.GaussianBlur(0.6))
+            a = np.asarray(logo.getchannel("A"), np.float32) / 255 * (1.0 if glowing else 0.93)
+            region = np.asarray(scene, np.float32)[y0:y0 + lh, x0:x0 + lw]
+            lrgb = np.asarray(logo.convert("RGB"), np.float32)
+            if not glowing:  # take on the wall's lighting so the logo looks printed on it
+                shade = region.mean(axis=2, keepdims=True) / max(1.0, float(wall_c.mean()))
+                lrgb = lrgb * np.clip(shade, 0.6, 1.1)
+            out = region * (1 - a[..., None]) + lrgb * a[..., None]
+            arr = np.asarray(scene).copy()
+            arr[y0:y0 + lh, x0:x0 + lw] = np.clip(out, 0, 255).astype(np.uint8)
+            scene = Image.fromarray(arr)
 
     if len(_scene_cache) > 8:
         _scene_cache.clear()
@@ -307,7 +304,26 @@ def prepare_cutout(photo: Image.Image, mask: Image.Image) -> Image.Image:
     out = np.dstack([np.clip(rgb, 0, 255), a * 255]).astype(np.uint8)
     im = Image.fromarray(out, "RGBA")
     bbox = Image.fromarray((a > 0.08).astype(np.uint8) * 255).getbbox()
-    return im.crop(bbox) if bbox else im
+    im = im.crop(bbox) if bbox else im
+    im.info["cut_sides"] = cut_sides(a)
+    return im
+
+
+def cut_sides(a: np.ndarray) -> str:
+    """Which photo borders the car is cut off by ('l', 'r', 't', 'b'): the car touches that
+    border along a real stretch, not just a mirror tip or a few pixels."""
+    H, W = a.shape
+    solid = a > 0.5
+    rows, cols = solid.any(axis=1), solid.any(axis=0)
+    if not rows.any():
+        return ""
+    car_h, car_w = int(rows.sum()), int(cols.sum())
+    out = ""
+    for side, edge, span in (("l", solid[:, :2].any(axis=1), car_h), ("r", solid[:, -2:].any(axis=1), car_h),
+                             ("t", solid[:2, :].any(axis=0), car_w), ("b", solid[-2:, :].any(axis=0), car_w)):
+        if edge.sum() > 0.15 * span:
+            out += side
+    return out
 
 
 def _blur_f(a: np.ndarray, r: float) -> np.ndarray:
@@ -363,7 +379,12 @@ def _shadow_layer(alpha: np.ndarray, x0: int, y0: int, W: int, H: int) -> np.nda
         return shade
     cols = np.where(has)[0]
     bottom = (ch - 1 - np.argmax(solid[::-1, :], axis=0)).astype(np.float32)[cols]
-    ground = _lower_hull(cols.astype(np.float32), bottom)
+    # the ground line rests on the lowest parts (tyres, bumper); mirror tips and overhangs
+    # high above the ground must not bend it
+    near = bottom >= bottom.max() - ch * 0.25
+    hx = cols[near].astype(np.float32)
+    hull_y = _lower_hull(hx, bottom[near])
+    ground = np.interp(cols.astype(np.float32), hx, hull_y)
     occl = np.zeros((H, W), np.float32)
     contact = np.zeros((H, W), np.float32)
     pool = np.zeros((H, W), np.float32)
@@ -374,12 +395,15 @@ def _shadow_layer(alpha: np.ndarray, x0: int, y0: int, W: int, H: int) -> np.nda
         if not 0 <= x < W:
             continue
         yb, yg = int(y0 + b), int(y0 + g)
-        a, z = max(0, yb - 2), min(H, yg + 1)
-        if z > a:
-            occl[a:z, x] = 1.0                      # dark gap under the body, between the wheels
-        a, z = max(0, yg - t_contact), min(H, yg + t_contact)
-        if z > a:
-            contact[a:z, x] = 1.0                   # tyre contact line
+        gap = yg - yb
+        if gap < ch * 0.12:  # under the body; a mirror or overhang high above the floor casts no column
+            a, z = max(0, yb - 2), min(H, yg + 1)
+            if z > a:
+                occl[a:z, x] = 1.0                  # dark gap under the body, between the wheels
+        if gap < ch * 0.05:
+            a, z = max(0, yg - t_contact), min(H, yg + t_contact)
+            if z > a:
+                contact[a:z, x] = 1.0               # tyre contact line
         a, z = max(0, yg - t_pool), min(H, yg + t_pool // 2)
         if z > a:
             pool[a:z, x] = 1.0                      # soft ambient pool
@@ -389,11 +413,22 @@ def _shadow_layer(alpha: np.ndarray, x0: int, y0: int, W: int, H: int) -> np.nda
     return np.clip(shade, 0, 1)
 
 
-def composite(scene: Image.Image, cutout: Image.Image, s: StudioSettings, adj: ItemAdjust) -> Image.Image:
+def composite(scene: Image.Image, cutout: Image.Image, s: StudioSettings, adj: ItemAdjust,
+              relit: bool = False) -> Image.Image:
     W, H = scene.size
     g = floor_geometry(s, W, H)
+    sides = cutout.info.get("cut_sides", "")
+    if adj.flip:
+        sides = sides.translate(str.maketrans("lr", "rl"))
     car = ImageOps.mirror(cutout) if adj.flip else cutout
-    car = _auto_tone(car, s.light_fix if s.auto_tone else 0.0, adj.exposure)
+    # an AI-relit car only needs a light touch of the classic correction
+    fix = (min(s.light_fix, 0.3) if relit else s.light_fix) if s.auto_tone else 0.0
+    car = _auto_tone(car, fix, adj.exposure)
+    if adj.rotate:
+        car = car.rotate(-adj.rotate, resample=Image.BICUBIC, expand=True)
+        bb = car.getchannel("A").getbbox()
+        if bb:
+            car = car.crop(bb)
 
     # size: fit width, but never taller than the space above the floor line allows
     target_w = W * s.car_width * adj.scale
@@ -409,6 +444,12 @@ def composite(scene: Image.Image, cutout: Image.Image, s: StudioSettings, adj: I
     bottom = int(solid_rows[-1]) if len(solid_rows) else ch - 1
 
     x0 = int(W / 2 - cw / 2 + adj.dx * W)
+    # a car cut off by the photo edge runs out of the picture on that side, like a cropped
+    # studio shot, instead of ending in a hard straight edge in the middle of the room
+    if "l" in sides and "r" not in sides:
+        x0 = int(min(0, adj.dx * W))
+    elif "r" in sides and "l" not in sides:
+        x0 = int(W - cw + max(0, adj.dx * W))
     y_contact = int(H * s.car_bottom + adj.dy * H)
     y0 = y_contact - bottom
 
@@ -497,8 +538,9 @@ def draw_plate_badge(canvas: Image.Image, rect, s: StudioSettings) -> None:
     canvas.alpha_composite(badge, (x0, y0))
 
 
-def render(photo: Image.Image, mask: Image.Image, s: StudioSettings, adj: ItemAdjust) -> Image.Image:
-    return composite(render_scene(s), prepare_cutout(photo, mask), s, adj)
+def render(photo: Image.Image, mask: Image.Image, s: StudioSettings, adj: ItemAdjust,
+           relit: bool = False) -> Image.Image:
+    return composite(render_scene(s), prepare_cutout(photo, mask), s, adj, relit=relit)
 
 
 def load_photo(path: Path, max_side: int = 2600) -> Image.Image:

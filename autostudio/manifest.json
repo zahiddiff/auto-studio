@@ -99,6 +99,101 @@
         "linux": "onnxruntime-gpu",
         "darwin": ""
       }
+    },
+    {
+      "id": "ai-lighting",
+      "kind": "plugin",
+      "name": "AI Studio Lighting plugin (PyTorch)",
+      "description": "Engine for AI Studio Lighting: installs PyTorch and diffusers (about 2.5 GB with NVIDIA support). Picks the right build for your graphics card automatically. Restart the app after installing.",
+      "required": false,
+      "packages": {
+        "windows": "torch",
+        "linux": "torch",
+        "darwin": "torch"
+      }
+    },
+    {
+      "id": "iclight",
+      "kind": "model",
+      "name": "IC-Light (AI Studio Lighting model)",
+      "description": "Re-lights each car as if shot in a studio: removes tree/building shadows, street-light colour and street reflections. Fine details are taken from the real photo. Best with an NVIDIA graphics card with 8 GB+ (about 5-15 s per photo); on the CPU it takes about 5-10 minutes per photo. IC-Light (Apache-2.0) on Realistic Vision 5.1 (CreativeML OpenRAIL-M).",
+      "required": false,
+      "files": [
+        {
+          "url": "https://huggingface.co/stablediffusionapi/realistic-vision-v51/resolve/main/text_encoder/config.json",
+          "path": "iclight/base/text_encoder/config.json",
+          "size": 560
+        },
+        {
+          "url": "https://huggingface.co/stablediffusionapi/realistic-vision-v51/resolve/main/text_encoder/model.safetensors",
+          "path": "iclight/base/text_encoder/model.safetensors",
+          "size": 246144152,
+          "sha256": "9706025d0e3053a3cdcc7e6cfa495c5ad951267a29ad08644aadb684ae217e7e"
+        },
+        {
+          "url": "https://huggingface.co/stablediffusionapi/realistic-vision-v51/resolve/main/tokenizer/merges.txt",
+          "path": "iclight/base/tokenizer/merges.txt",
+          "size": 524619
+        },
+        {
+          "url": "https://huggingface.co/stablediffusionapi/realistic-vision-v51/resolve/main/tokenizer/special_tokens_map.json",
+          "path": "iclight/base/tokenizer/special_tokens_map.json",
+          "size": 586
+        },
+        {
+          "url": "https://huggingface.co/stablediffusionapi/realistic-vision-v51/resolve/main/tokenizer/tokenizer_config.json",
+          "path": "iclight/base/tokenizer/tokenizer_config.json",
+          "size": 704
+        },
+        {
+          "url": "https://huggingface.co/stablediffusionapi/realistic-vision-v51/resolve/main/tokenizer/vocab.json",
+          "path": "iclight/base/tokenizer/vocab.json",
+          "size": 1059962
+        },
+        {
+          "url": "https://huggingface.co/stablediffusionapi/realistic-vision-v51/resolve/main/unet/config.json",
+          "path": "iclight/base/unet/config.json",
+          "size": 1784
+        },
+        {
+          "url": "https://huggingface.co/stablediffusionapi/realistic-vision-v51/resolve/main/unet/diffusion_pytorch_model.safetensors",
+          "path": "iclight/base/unet/diffusion_pytorch_model.safetensors",
+          "size": 1719125304,
+          "sha256": "c150f632d0c2338a50224504fa238f716cf50fb680897b0330563d2ff7bbf0e7"
+        },
+        {
+          "url": "https://huggingface.co/stablediffusionapi/realistic-vision-v51/resolve/main/vae/config.json",
+          "path": "iclight/base/vae/config.json",
+          "size": 606
+        },
+        {
+          "url": "https://huggingface.co/stablediffusionapi/realistic-vision-v51/resolve/main/vae/diffusion_pytorch_model.safetensors",
+          "path": "iclight/base/vae/diffusion_pytorch_model.safetensors",
+          "size": 167335342,
+          "sha256": "3e4c08995484ee61270175e9e7a072b66a6e4eeb5f0c266667fe1f45b90daf9a"
+        },
+        {
+          "url": "https://huggingface.co/lllyasviel/ic-light/resolve/main/iclight_sd15_fc.safetensors",
+          "path": "iclight/iclight_sd15_fc.safetensors",
+          "size": 1719148312,
+          "sha256": "a033fbaaa2f3f7859fa6a4477ee63ebbf9c116bf3569d5811856d2807f3468cd"
+        }
+      ]
+    },
+    {
+      "id": "inpaint",
+      "kind": "model",
+      "name": "AI Complete (draws cut-off parts of a car)",
+      "description": "For photos where part of the car is outside the picture (close-ups, listing screenshots): the AI draws the missing part so the whole car stands in the studio. The real photo is kept; only the missing area is drawn and the picture is marked 'AI-completed' so you can check it. Needs the AI Studio Lighting plugin and IC-Light model. Realistic Vision 5.1 inpainting (CreativeML OpenRAIL-M).",
+      "required": false,
+      "files": [
+        {
+          "url": "https://huggingface.co/SG161222/Realistic_Vision_V5.1_noVAE/resolve/main/Realistic_Vision_V5.1_fp16-no-ema-inpainting.safetensors",
+          "path": "inpaint/rv51_inpaint_fp16.safetensors",
+          "size": 2132679782,
+          "sha256": "dbcf026dd6498122e239b06fa83a2cecca9e3ce2a39f50bef000594bd2b28ad2"
+        }
+      ]
     }
   ]
 }

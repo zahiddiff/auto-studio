@@ -200,3 +200,33 @@ def classify(embeddings: list[np.ndarray], top: int = 5) -> dict:
         "memory": memory,
         "warning": WARNING,
     }
+
+
+# ---------------------------------------------------------------- paint colour
+
+PAINT_COLOURS = ["black", "dark grey", "grey", "silver", "white", "pearl white", "beige", "brown", "dark brown",
+                 "red", "dark red", "orange", "yellow", "gold", "green", "dark green", "blue", "dark blue",
+                 "light blue", "purple"]
+PAINT_TEMPLATES = ["a photo of a {} car.", "a {} car parked outside.", "a car with {} paint."]
+
+
+def paint_colour(embedding: np.ndarray) -> dict:
+    """Zero-shot paint colour of the car (CLIP looks past reflections and shadows, which
+    pixel statistics can't). Returns {colour, score, scores}."""
+    st = _load()
+    if "paint_text" not in st:
+        key = hashlib.md5(("|".join(PAINT_COLOURS + PAINT_TEMPLATES) + st["mid"]).encode()).hexdigest()
+        cache = CACHE_DIR / f"paint_{key}.npy"
+        if cache.exists():
+            st["paint_text"] = np.load(cache)
+        else:
+            from .segment import make_session
+            textual = make_session(library.model_path(st["mid"], f"{st['mid']}/textual.onnx"))
+            st["paint_text"] = _encode_texts(textual, SimpleTokenizer(), PAINT_COLOURS, PAINT_TEMPLATES)
+            np.save(cache, st["paint_text"])
+    logits = 100.0 * st["paint_text"] @ embedding
+    p = np.exp(logits - logits.max())
+    p /= p.sum()
+    i = int(p.argmax())
+    return {"colour": PAINT_COLOURS[i], "score": float(p[i]),
+            "scores": {c: round(float(v), 3) for c, v in sorted(zip(PAINT_COLOURS, p), key=lambda x: -x[1])[:4]}}
