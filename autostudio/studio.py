@@ -20,29 +20,38 @@ from .config import BRAND_DIR
 
 SIZES = {"4:3": (1600, 1200), "16:10": (1600, 1000), "16:9": (1920, 1080), "1:1": (1400, 1400), "5:3": (1600, 960)}
 
-# Ready-made studio designs. Each sets the room (walls, floor, lights) and where the logo hangs;
-# the dealer's own name, colours and watermark are kept.
+# Ready-made studio designs: the dealer's name in different designs on the wall, with different
+# studio lighting. The room is the same light studio (the AI paints it); the dealer's own name,
+# colours and watermark are kept.
 PRESETS = {
-    "classic": {"label": "Classic studio", "wall": "#e3e6e9", "floor": "#7c8086", "turntable": True, "gloss": 0.55,
-                "wall_style": "plain", "horizon": 0.60, "logo_x": 0.66, "logo_y": 0.17, "logo_w": 0.26, "logo_mount": "print"},
-    "bright": {"label": "White infinity", "wall": "#f3f4f5", "floor": "#c4c7cb", "turntable": True, "gloss": 0.40,
-               "wall_style": "plain", "horizon": 0.58, "logo_x": 0.50, "logo_y": 0.16, "logo_w": 0.24, "logo_mount": "print"},
-    "showroom": {"label": "Showroom lights", "wall": "#dfe2e6", "floor": "#6c7076", "turntable": True, "gloss": 0.60,
-                 "wall_style": "strips", "horizon": 0.60, "logo_x": 0.50, "logo_y": 0.15, "logo_w": 0.24, "logo_mount": "sign"},
-    "spotlight": {"label": "Spotlight", "wall": "#33363b", "floor": "#202226", "turntable": True, "gloss": 0.70,
-                  "wall_style": "spot", "horizon": 0.60, "logo_x": 0.50, "logo_y": 0.16, "logo_w": 0.24, "logo_mount": "sign"},
-    "dark": {"label": "Dark studio", "wall": "#3a3d42", "floor": "#24262a", "turntable": True, "gloss": 0.65,
-             "wall_style": "plain", "horizon": 0.60, "logo_x": 0.66, "logo_y": 0.17, "logo_w": 0.26, "logo_mount": "print"},
-    "warm": {"label": "Warm studio", "wall": "#ebe6df", "floor": "#968d84", "turntable": True, "gloss": 0.45,
-             "wall_style": "plain", "horizon": 0.60, "logo_x": 0.34, "logo_y": 0.17, "logo_w": 0.26, "logo_mount": "print"},
-    "concrete": {"label": "Concrete loft", "wall": "#b9b6b1", "floor": "#5d5b58", "turntable": False, "gloss": 0.35,
-                 "wall_style": "concrete", "horizon": 0.62, "logo_x": 0.30, "logo_y": 0.18, "logo_w": 0.26, "logo_mount": "sign"},
-    "wood": {"label": "Wood panels", "wall": "#a97d55", "floor": "#3e3b38", "turntable": True, "gloss": 0.50,
-             "wall_style": "slats", "horizon": 0.60, "logo_x": 0.50, "logo_y": 0.17, "logo_w": 0.26, "logo_mount": "sign"},
-    "night": {"label": "Blue night", "wall": "#1f2b3c", "floor": "#141a22", "turntable": True, "gloss": 0.75,
-              "wall_style": "spot", "horizon": 0.60, "logo_x": 0.50, "logo_y": 0.16, "logo_w": 0.24, "logo_mount": "print"},
+    "classic": {"label": "Classic", "logo_style": "script", "lighting": "soft", "logo_mount": "print",
+                "wall": "#e3e6e9", "floor": "#7c8086", "gloss": 0.55, "logo_x": 0.66, "logo_y": 0.17, "logo_w": 0.26},
+    "bright": {"label": "Bright minimal", "logo_style": "minimal", "lighting": "bright", "logo_mount": "print",
+               "wall": "#eef0f2", "floor": "#8a8e94", "gloss": 0.45, "logo_x": 0.50, "logo_y": 0.15, "logo_w": 0.30},
+    "showroom": {"label": "Showroom sign", "logo_style": "box", "lighting": "soft", "logo_mount": "sign",
+                 "wall": "#e3e6e9", "floor": "#7c8086", "gloss": 0.55, "logo_x": 0.50, "logo_y": 0.15, "logo_w": 0.22},
+    "spotlight": {"label": "Spotlight", "logo_style": "outline", "lighting": "spot", "logo_mount": "sign",
+                  "wall": "#d9dce0", "floor": "#6f7379", "gloss": 0.60, "logo_x": 0.50, "logo_y": 0.16, "logo_w": 0.26},
+    "warm": {"label": "Warm emblem", "logo_style": "emblem", "lighting": "warm", "logo_mount": "print",
+             "wall": "#e4e3e1", "floor": "#84817e", "gloss": 0.50, "logo_x": 0.33, "logo_y": 0.17, "logo_w": 0.22},
+    "cool": {"label": "Cool underline", "logo_style": "underline", "lighting": "cool", "logo_mount": "print",
+             "wall": "#e1e5ea", "floor": "#787d85", "gloss": 0.55, "logo_x": 0.66, "logo_y": 0.17, "logo_w": 0.26},
+    "evening": {"label": "Evening neon", "logo_style": "neon", "lighting": "dramatic", "logo_mount": "print",
+                "wall": "#c9ccd1", "floor": "#5e6268", "gloss": 0.70, "logo_x": 0.50, "logo_y": 0.16, "logo_w": 0.26},
+    "sign": {"label": "3D sign", "logo_style": "script", "lighting": "spot", "logo_mount": "sign",
+             "wall": "#e3e6e9", "floor": "#7c8086", "gloss": 0.55, "logo_x": 0.34, "logo_y": 0.17, "logo_w": 0.26},
+    "clean": {"label": "Clean white", "logo_style": "underline", "lighting": "bright", "logo_mount": "print",
+              "wall": "#f1f2f3", "floor": "#9a9ea3", "gloss": 0.40, "logo_x": 0.50, "logo_y": 0.15, "logo_w": 0.26},
 }
-WALL_STYLES = {"plain": "Plain", "spot": "Spotlight", "strips": "Light strips", "slats": "Wood slats", "concrete": "Concrete"}
+# studio lighting: (name, words for the AI)
+LIGHTINGS = {
+    "soft": ("Soft and even", "soft even overhead studio lighting"),
+    "bright": ("Bright", "bright high-key studio lighting"),
+    "warm": ("Warm", "warm golden studio lighting"),
+    "cool": ("Cool daylight", "cool daylight studio lighting"),
+    "spot": ("Spotlight", "soft spotlight from above, slightly darker studio edges"),
+    "dramatic": ("Dramatic", "dramatic low-key studio lighting, darker studio walls"),
+}
 
 
 @dataclass
@@ -51,7 +60,7 @@ class StudioSettings:
     size: str = "16:10"
     wall: str = "#e3e6e9"
     floor: str = "#7c8086"
-    wall_style: str = "plain"     # see WALL_STYLES
+    lighting: str = "soft"        # see LIGHTINGS
     turntable: bool = True
     gloss: float = 0.55           # floor reflection strength 0..1
     shadow: float = 0.75          # contact-shadow strength 0..1
@@ -114,7 +123,7 @@ class StudioSettings:
         return asdict(self)
 
     def scene_key(self) -> str:
-        keys = ["size", "wall", "wall_style", "floor", "turntable", "gloss", "horizon", "logo_mode", "logo_file", "logo_text",
+        keys = ["size", "wall", "lighting", "floor", "turntable", "gloss", "horizon", "logo_mode", "logo_file", "logo_text",
                 "logo_tagline", "logo_color", "tagline_color", "logo_x", "logo_y", "logo_w", "logo_style", "logo_font",
                 "tagline_font", "logo_mount"]
         logo_mtime = 0.0
@@ -206,46 +215,21 @@ def brand_logo(s: StudioSettings) -> Image.Image | None:
 
 # ----------------------------------------------------------------- scene
 
-def _wall_style(wall, style, wall_c, xx, yy, nx, W, H, hy):
-    """Extra look for the backdrop wall: spotlight, light strips, wood slats or concrete."""
-    lum = float(wall_c.mean())
-    vy = np.clip(yy / max(hy, 1), 0, 1.2)
-    if style == "spot":
-        # a soft pool of light behind the car, the rest of the room falls off into shadow
-        d = np.sqrt((nx / 0.75) ** 2 + ((vy - 0.92) / 0.75) ** 2)
-        pool = np.exp(-d ** 2 * 1.6)
-        gain = 0.55 + 0.95 * pool
-        wall = wall * gain[..., None] + (pool * 22)[..., None]
-    elif style == "strips":
-        # vertical LED light panels set into the wall
-        strips = np.zeros_like(nx)
-        for c in (-0.80, -0.40, 0.40, 0.80):
-            core = np.clip(1 - np.abs(nx - c) / 0.018, 0, 1)
-            glow = np.exp(-((nx - c) / 0.07) ** 2)
-            strips += core * 1.0 + glow * 0.22
-        top = np.clip((yy - H * 0.03) / (H * 0.02), 0, 1) * np.clip((hy * 0.93 - yy) / (H * 0.02), 0, 1)
-        wall = wall * (0.93 + 0.05 * vy)[..., None] + (strips * top * (255 - lum * 0.35) * 0.55)[..., None]
-    elif style == "slats":
-        # vertical wooden slats with dark gaps and grain
-        n = 46
-        ph = (xx / W * n) % 1.0
-        gap = np.clip(1 - np.abs(ph - 0.5) / 0.045, 0, 1)
-        col = np.floor(xx / W * n)
-        tone = 1 + (np.sin(col * 12.9898) * 43758.5453 % 1 - 0.5) * 0.10
-        grain = (_noise(H, W, 6, 7) - 0.5) * 0.10 + np.sin(yy / H * 90 + col * 3.1) * 0.015
-        wall = wall * (tone + grain - gap * 0.55)[..., None]
-    elif style == "concrete":
-        tex = (_noise(H, W, 4, 8) - 0.5) * 0.09 + (_noise(H, W, 40, 9) - 0.5) * 0.06
-        # formwork panel joints with small tie holes
-        px = (xx / (W / 4)) % 1
-        py = (yy / (hy / 2.2)) % 1
-        joint = np.clip(1 - np.minimum(np.minimum(px, 1 - px) * W / 4, np.minimum(py, 1 - py) * hy / 2.2) / 2.0, 0, 1)
-        holes = np.zeros_like(nx)
-        for fx in (0.15, 0.85):
-            for fy in (0.2, 0.8):
-                holes += np.clip(1 - np.sqrt((px - fx) ** 2 * (W / 4) ** 2 + (py - fy) ** 2 * (hy / 2.2) ** 2) / 5.0, 0, 1)
-        wall = wall * (1 + tex - joint * 0.12 - holes * 0.35)[..., None]
-    return wall
+def _lighting(img, kind, nx, yy, H, hy):
+    """The studio lighting: brightness, colour and where the light falls."""
+    if kind == "bright":
+        img = img * 1.05 + 8
+    elif kind == "warm":
+        img = img * np.array([1.025, 1.0, 0.95], np.float32)
+    elif kind == "cool":
+        img = img * np.array([0.97, 0.99, 1.03], np.float32)
+    elif kind in ("spot", "dramatic"):
+        # a pool of light on the car and turntable; the room falls off into shade around it
+        d = np.sqrt((nx / 0.80) ** 2 + ((yy - hy * 1.05) / (H * 0.55)) ** 2)
+        pool = np.exp(-d ** 2 * 1.5)
+        lo = 0.66 if kind == "spot" else 0.42
+        img = img * (lo + (1.06 - lo) * pool)[..., None]
+    return img
 
 
 def floor_geometry(s: StudioSettings, W: int, H: int) -> dict:
@@ -301,8 +285,6 @@ def render_scene(s: StudioSettings) -> Image.Image:
     grime = (_noise(H, W, 14, 2) * 0.5 + _noise(H, W, 50, 3) * 0.5)
     wall -= (band * (grime - 0.3).clip(0, 1) * 26 * np.clip(wall_c.mean() / 220.0, 0.2, 1.0))[..., None]
 
-    wall = _wall_style(wall, s.wall_style, wall_c, xx, yy, nx, W, H, hy)
-
     # --- floor: glossy grey; lighter at the back (reflects the wall)
     fy = np.clip((yy - hy) / max(H - hy, 1), 0, 1)
     floor_light = 1.0 + 0.30 * np.exp(-fy * 5.5) * s.gloss - 0.10 * fy - 0.06 * nx ** 2
@@ -337,6 +319,7 @@ def render_scene(s: StudioSettings) -> Image.Image:
     # vignette
     vig = 1.0 - 0.10 * ((nx ** 2) * 0.7 + ((yy / H - 0.5) * 2) ** 2 * 0.3)
     img *= vig[..., None]
+    img = _lighting(img, s.lighting, nx, yy, H, hy)
     scene = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB")
 
     # --- logo on the wall (printed, or as a 3D sign casting a shadow)

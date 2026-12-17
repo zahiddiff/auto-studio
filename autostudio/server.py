@@ -44,7 +44,7 @@ def info():
         "gpu": library.gpu_providers(), "presets": studio.PRESETS, "sizes": list(studio.SIZES),
         "identify_warning": identify.WARNING,
         "logo_styles": logos.STYLES, "fonts": {k: v[2] for k, v in logos.FONTS.items()},
-        "watermark_styles": logos.WATERMARK_STYLES, "wall_styles": studio.WALL_STYLES,
+        "watermark_styles": logos.WATERMARK_STYLES, "lightings": {k: v[0] for k, v in studio.LIGHTINGS.items()},
     }
 
 

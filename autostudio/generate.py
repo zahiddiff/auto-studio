@@ -383,12 +383,12 @@ NEW_STRENGTH = 0.85   # how much the AI repaints the clay model
 NEW_CONTROL = 0.55    # how closely it follows the clay model's lines
 NEW_PROMPT = ("professional automotive studio photograph of a {desc}, front three-quarter view, the whole car with all "
               "four wheels, blank number plate, standing in the middle of a large round turntable in a {room}, "
-              "soft even overhead studio lighting, glossy paint, "
+              "{light}, glossy paint, "
               "realistic, sharp focus, high detail, dslr photo")
 
 
 def room_words(s) -> str:
-    """The studio design in words for the AI (the default studio gives the original wording)."""
+    """The studio in words for the AI (the default studio gives the original wording)."""
     def lum_warm(hexc):
         h = hexc.lstrip("#")
         r, g_, b = (int(h[i:i + 2], 16) for i in (0, 2, 4)) if len(h) == 6 else (200, 200, 200)
@@ -396,22 +396,18 @@ def room_words(s) -> str:
     wl, warm = lum_warm(s.wall)
     fl, _ = lum_warm(s.floor)
     floor = "black glossy floor" if fl < 60 else "dark grey glossy floor" if fl < 145 else "light grey glossy floor"
-    style = getattr(s, "wall_style", "plain")
-    if style == "slats":
-        wall = "warm wooden slat wall"
-    elif style == "concrete":
-        wall = "bare concrete wall"
-    elif style == "strips":
-        wall = "grey wall with vertical LED light strips"
-    elif style == "spot":
-        wall = "dark wall lit by a soft spotlight" if wl < 120 else "wall lit by a soft spotlight"
-    elif warm > 10 and wl > 100:
+    if warm > 10 and wl > 100:
         wall = "warm beige studio wall"
     else:
         wall = ("white studio wall" if wl > 238 else "light grey studio wall" if wl > 170
                 else "grey studio wall" if wl > 100 else "dark charcoal studio wall")
-    place = "bright car dealership photo studio" if wl > 170 and style != "spot" else "car dealership photo studio"
+    place = "bright car dealership photo studio" if wl > 170 else "car dealership photo studio"
     return f"{place}, {wall}, {floor}"
+
+
+def light_words(s) -> str:
+    from .studio import LIGHTINGS
+    return LIGHTINGS.get(getattr(s, "lighting", "soft"), LIGHTINGS["soft"])[1]
 
 def paint_colour(img: Image.Image, car_alpha: Image.Image) -> str:
     """Name of the car's paint colour, read from the (colour-corrected) car pixels."""
