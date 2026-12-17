@@ -91,6 +91,15 @@
         <div class="row"><label>Wall / floor line</label><input type="range" name="horizon" min="0.4" max="0.8" step="0.01"></div>
         <div class="row"><label>Auto exposure</label><input type="checkbox" name="auto_tone"></div>
 
+        <h3>AI Generate</h3>
+        <div class="ai-box" id="gen-box">
+          <div class="row"><label>AI draws the whole picture</label><input type="checkbox" name="ai_generate"></div>
+          <p class="hint" id="generate-note"></p>
+          <label class="stack-label">Prompt (the same for every car; leave empty for the built-in one)</label>
+          <textarea name="gen_prompt" rows="3" maxlength="600"></textarea>
+          <p class="hint">The AI paints a new studio photograph of each car from its photo: car, studio light, reflections and turntable in one picture, like a real studio shot. The car keeps its shape, angle and paint colour; your logo, watermark and plate badge are added sharp afterwards. Small details such as badges and trim can come out different, so these pictures are marked “AI-generated · check”. When this is on, AI Studio Lighting below is not needed and is skipped.</p>
+        </div>
+
         <h3>AI Studio Lighting</h3>
         <div class="ai-box" id="ai-box">
           <div class="row"><label>Use AI lighting</label><input type="checkbox" name="ai_light"></div>
@@ -231,6 +240,12 @@
           <option value="on">On for this photo</option>
           <option value="off">Off for this photo</option>
         </select></div>
+      <div class="row"><label>AI Generate</label>
+        <select id="adj-generate">
+          <option value="default">As in studio settings</option>
+          <option value="on">On for this photo</option>
+          <option value="off">Off for this photo</option>
+        </select></div>
       <div class="row"><label>AI Complete</label>
         <select id="adj-complete">
           <option value="default">As in studio settings</option>
@@ -238,7 +253,9 @@
           <option value="off">Off for this photo</option>
         </select></div>
       <p class="hint" id="ed-light"></p>
-      <p class="warnbox" id="ed-completed" style="display:none">⚠ Part of this car was outside the photo and was drawn by AI. Check that it matches the real car before publishing, or set AI Complete to “Off for this photo”.</p>
+      <p class="warnbox" id="ed-generated" style="display:none">⚠ This picture was painted by AI from the photo. Check badges, wheels, lights and trim against the real car before publishing. If something looks wrong, try another AI version, or set AI Generate to “Off for this photo” to use the real photo instead.</p>
+      <p class="warnbox" id="ed-completed" style="display:none">⚠ Part of this car was outside the photo and was drawn by AI. Check that it matches the real car before publishing. If something looks wrong, try another AI version, or set AI Complete to “Off for this photo”.</p>
+      <button class="btn small" id="adj-variant" title="Run the AI again for this photo with a different random start. Takes a few minutes without a graphics card.">↻ Try another AI version</button>
       <button class="btn small" id="adj-reset">Reset position</button>
 
       <h3>Number-plate cover</h3>

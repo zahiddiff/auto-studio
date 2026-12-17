@@ -263,7 +263,7 @@ def recommended_ids() -> list[str]:
     the best cut-out model and the more accurate car identification. The graphics-card plugin
     only where it can help (Windows DirectX 12, or an NVIDIA card)."""
     ids = [it["id"] for it in _items() if it["required"]]
-    ids += ["ai-lighting", "iclight", "inpaint", "birefnet-general", "clip-vit-l14"]
+    ids += ["ai-lighting", "iclight", "inpaint", "controlnet-canny", "birefnet-general", "clip-vit-l14"]
     if platform.system() == "Windows" or nvidia_gpu():
         ids.append("gpu-acceleration")
     known = {it["id"] for it in _items()}

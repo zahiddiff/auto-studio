@@ -179,4 +179,4 @@ main { flex: 1; padding: 20px; min-height: 0; }
 
 .card .aiflag { position: absolute; left: 8px; bottom: 8px; font-size: 11px; padding: 2px 8px; border-radius: 99px; background: rgba(214, 140, 20, .92); color: #111; font-weight: 600; }
 .stack-label { display: block; font-size: 12px; color: var(--muted, #9aa3b2); margin: 8px 0 4px; }
-textarea[name=ai_prompt] { width: 100%; box-sizing: border-box; background: #0f1216; color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 12px; resize: vertical; }
+textarea[name=ai_prompt], textarea[name=gen_prompt] { width: 100%; box-sizing: border-box; background: #0f1216; color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 12px; resize: vertical; }

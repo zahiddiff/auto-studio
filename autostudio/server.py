@@ -46,8 +46,9 @@ def info():
 
 @app.get("/api/relight-status")
 def relight_status():
-    from . import complete, relight
-    return {**relight.status(), "complete": complete.status(), "default_prompt": complete.PROMPT}
+    from . import complete, generate, relight
+    return {**relight.status(), "complete": complete.status(), "default_prompt": complete.PROMPT,
+            "generate": generate.status(), "generate_prompt": generate.PROMPT}
 
 
 @app.get("/api/logo-preview")

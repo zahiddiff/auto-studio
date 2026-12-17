@@ -25,7 +25,7 @@ UNET_FILE = "inpaint/rv51_inpaint_fp16.safetensors"
 PROMPT = ("professional photo of a whole car, the entire car is visible with all four wheels on the ground, "
           "realistic car body, sharp focus, high quality, detailed")
 NEG_PROMPT = ("cropped, cut off, deformed car, distorted, extra wheels, missing wheels, melted, blurry, "
-              "lowres, text, watermark, logo, cartoon, drawing, people")
+              "lowres, text, watermark, logo, cartoon, drawing, people, hanging parts, tow hook, cables, objects under the car")
 
 _lock = threading.Lock()
 _pipes: dict = {}

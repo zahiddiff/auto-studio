@@ -194,6 +194,26 @@
           "sha256": "dbcf026dd6498122e239b06fa83a2cecca9e3ce2a39f50bef000594bd2b28ad2"
         }
       ]
+    },
+    {
+      "id": "controlnet-canny",
+      "kind": "model",
+      "name": "AI Generate (draws the whole studio photo)",
+      "description": "The AI paints a new studio photograph of each car: car, light, reflections and turntable in one picture, guided by the car's outline so its shape, angle and colour stay. Small details (badges, trim) can differ from the real car, so these pictures are marked 'AI-generated' for you to check. Needs the AI Studio Lighting plugin and the IC-Light model (it uses the same Realistic Vision 5.1 base). About 8-10 minutes per photo on the CPU (Draft 4-5), roughly 10-20 s with an NVIDIA card (estimated). ControlNet 1.1 Canny (OpenRAIL).",
+      "required": false,
+      "files": [
+        {
+          "url": "https://huggingface.co/lllyasviel/control_v11p_sd15_canny/resolve/main/config.json",
+          "path": "controlnet-canny/config.json",
+          "size": 996
+        },
+        {
+          "url": "https://huggingface.co/lllyasviel/control_v11p_sd15_canny/resolve/main/diffusion_pytorch_model.fp16.safetensors",
+          "path": "controlnet-canny/diffusion_pytorch_model.fp16.safetensors",
+          "size": 722598642,
+          "sha256": "9ed3a7f834aca0d2b26f9c7f186b3ee29465de1d13e152459e8c9cbb25a0c0bc"
+        }
+      ]
     }
   ]
 }
