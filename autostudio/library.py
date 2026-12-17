@@ -1,0 +1,230 @@
+"""Download Library: fetches the AI models and plugins the app needs.
+
+Each manifest item is either a *model* (files downloaded into data/models with
+resume support and an MD5 check) or a *plugin* (a pip package installed into
+the app's own Python environment).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import platform
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+from .config import MODELS_DIR, PACKAGE_DIR
+
+MANIFEST = json.loads((PACKAGE_DIR / "manifest.json").read_text(encoding="utf-8"))
+CHUNK = 1024 * 1024
+
+_lock = threading.Lock()
+_state: dict[str, dict] = {}  # id -> {"status","done","total","speed","error","log"}
+
+
+def _items():
+    return MANIFEST["items"]
+
+
+def get_item(item_id: str) -> dict:
+    for it in _items():
+        if it["id"] == item_id:
+            return it
+    raise KeyError(item_id)
+
+
+def model_path(item_id: str, filename: str | None = None) -> Path:
+    item = get_item(item_id)
+    rel = filename or item["files"][0]["path"]
+    return MODELS_DIR / rel
+
+
+def _os_key() -> str:
+    s = platform.system().lower()
+    return "windows" if s.startswith("win") else ("darwin" if s == "darwin" else "linux")
+
+
+def gpu_providers() -> list[str]:
+    try:
+        import onnxruntime as ort
+        avail = ort.get_available_providers()
+    except Exception:
+        return []
+    return [p for p in ("CUDAExecutionProvider", "DmlExecutionProvider", "CoreMLExecutionProvider") if p in avail]
+
+
+def is_installed(item: dict) -> bool:
+    if item["kind"] == "model":
+        for f in item["files"]:
+            p = MODELS_DIR / f["path"]
+            if not p.exists() or p.stat().st_size != f["size"]:
+                return False
+        return True
+    if item["id"] == "gpu-acceleration":
+        return bool(gpu_providers())
+    return False
+
+
+def status() -> dict:
+    out = []
+    for it in _items():
+        st = dict(_state.get(it["id"], {}))
+        installed = is_installed(it)
+        if st.get("status") != "working":
+            if installed:
+                st["status"] = "installed"
+            elif st.get("restart_needed"):
+                st["status"] = "restart"
+            elif st.get("status") != "error":
+                st["status"] = "missing"
+        size = sum(f["size"] for f in it.get("files", []))
+        entry = {
+            "id": it["id"], "kind": it["kind"], "name": it["name"], "description": it["description"],
+            "required": it["required"], "size": size, **st,
+        }
+        if it["kind"] == "plugin":
+            pkg = it["packages"].get(_os_key(), "")
+            entry["package"] = pkg
+            entry["available"] = bool(pkg)
+            if not pkg and _os_key() == "darwin":
+                entry["note"] = "Not needed on Mac: Apple's built-in CoreML acceleration is used automatically."
+            entry["restart_needed"] = st.get("restart_needed", False)
+        out.append(entry)
+    ready = all(e["status"] == "installed" for e in out if e["required"])
+    return {"items": out, "ready": ready, "gpu": gpu_providers()}
+
+
+def _set(item_id: str, **kw) -> None:
+    with _lock:
+        _state.setdefault(item_id, {}).update(kw)
+
+
+def _md5(path: Path) -> str:
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(CHUNK * 4), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _download_file(item_id: str, f: dict, done_before: int, total: int) -> None:
+    dest = MODELS_DIR / f["path"]
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists() and dest.stat().st_size == f["size"]:
+        return
+    part = dest.with_name(dest.name + ".part")
+    have = part.stat().st_size if part.exists() else 0
+    if have > f["size"]:
+        part.unlink()
+        have = 0
+    req = urllib.request.Request(f["url"], headers={"User-Agent": "AutoStudio/1.0"})
+    if have:
+        req.add_header("Range", f"bytes={have}-")
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        if have and resp.status != 206:  # server ignored Range: start over
+            have = 0
+        mode = "ab" if have else "wb"
+        t0, got0 = time.time(), have
+        with open(part, mode) as out:
+            got = have
+            while True:
+                chunk = resp.read(CHUNK)
+                if not chunk:
+                    break
+                out.write(chunk)
+                got += len(chunk)
+                dt = max(time.time() - t0, 1e-3)
+                _set(item_id, done=done_before + got, total=total, speed=(got - got0) / dt)
+    if part.stat().st_size != f["size"]:
+        raise IOError(f"Download incomplete for {f['path']} ({part.stat().st_size} of {f['size']} bytes). Press Download to resume.")
+    _set(item_id, status="working", stage="verifying")
+    if f.get("md5") and _md5(part) != f["md5"]:
+        part.unlink(missing_ok=True)
+        raise IOError(f"Checksum mismatch for {f['path']}; the file was deleted, please download again.")
+    part.replace(dest)
+
+
+def _install_model(item: dict) -> None:
+    total = sum(f["size"] for f in item["files"])
+    done = 0
+    for f in item["files"]:
+        _set(item["id"], stage="downloading")
+        for attempt in range(4):
+            try:
+                _download_file(item["id"], f, done, total)
+                break
+            except Exception:
+                if attempt == 3:
+                    raise
+                time.sleep(2 * (attempt + 1))  # retry, resuming from the .part file
+        done += f["size"]
+        _set(item["id"], done=done, total=total)
+
+
+def _pip(args: list[str], item_id: str) -> None:
+    cmd = [sys.executable, "-m", "pip", *args]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    log = (_state.get(item_id, {}).get("log", "") + f"$ pip {' '.join(args)}\n" + proc.stdout[-2000:] + proc.stderr[-2000:])
+    _set(item_id, log=log)
+    if proc.returncode != 0:
+        raise RuntimeError(f"pip {' '.join(args)} failed (see log)")
+
+
+def _install_plugin(item: dict) -> None:
+    pkg = item["packages"].get(_os_key(), "")
+    if not pkg:
+        raise RuntimeError("This plugin is not available on this operating system.")
+    _set(item["id"], stage="installing " + pkg)
+    # onnxruntime and its GPU builds share one module name: swap them.
+    _pip(["uninstall", "-y", "onnxruntime"], item["id"])
+    try:
+        _pip(["install", "--upgrade", pkg], item["id"])
+    except Exception:
+        _pip(["install", "onnxruntime"], item["id"])  # put the CPU build back
+        raise
+    _set(item["id"], restart_needed=True)
+
+
+def _worker(item_id: str) -> None:
+    item = get_item(item_id)
+    try:
+        _set(item_id, status="working", error=None, done=0, total=sum(f["size"] for f in item.get("files", [])))
+        if item["kind"] == "model":
+            _install_model(item)
+        else:
+            _install_plugin(item)
+        _set(item_id, status="done", stage="")
+    except Exception as e:  # surfaced in the UI
+        _set(item_id, status="error", error=str(e), stage="")
+
+
+def start(item_id: str) -> None:
+    get_item(item_id)  # validate
+    with _lock:
+        if _state.get(item_id, {}).get("status") == "working":
+            return
+        _state.setdefault(item_id, {})["status"] = "working"
+    threading.Thread(target=_worker, args=(item_id,), daemon=True).start()
+
+
+def start_required() -> None:
+    def run_all():
+        for it in _items():
+            if it["required"] and not is_installed(it):
+                start(it["id"])
+                while _state.get(it["id"], {}).get("status") == "working":
+                    time.sleep(0.5)
+    threading.Thread(target=run_all, daemon=True).start()
+
+
+def remove(item_id: str) -> None:
+    item = get_item(item_id)
+    if item["kind"] != "model":
+        raise ValueError("Plugins are removed with pip.")
+    for f in item["files"]:
+        for p in (MODELS_DIR / f["path"], MODELS_DIR / (f["path"] + ".part")):
+            p.unlink(missing_ok=True)
+    _state.pop(item_id, None)

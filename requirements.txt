@@ -1,0 +1,8 @@
+# Core (small). The AI models themselves are fetched by the in-app Download Library.
+fastapi>=0.110
+uvicorn>=0.27
+python-multipart>=0.0.9
+numpy>=1.24
+pillow>=10.1
+onnxruntime>=1.17
+regex>=2023.0

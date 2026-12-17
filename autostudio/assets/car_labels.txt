@@ -1,0 +1,293 @@
+# Car names the identifier can choose from: one "Make Model" per line.
+# Lines starting with # are ignored. Add or remove models freely; the app
+# copies this file to data/car_labels.txt on first start, so edit that copy.
+# Hyundai
+Hyundai Grandeur
+Hyundai Sonata
+Hyundai Avante
+Hyundai Elantra
+Hyundai Accent
+Hyundai i30
+Hyundai Veloster
+Hyundai Kona
+Hyundai Venue
+Hyundai Casper
+Hyundai Tucson
+Hyundai Santa Fe
+Hyundai Palisade
+Hyundai Nexo
+Hyundai Ioniq
+Hyundai Ioniq 5
+Hyundai Ioniq 6
+Hyundai Staria
+Hyundai Starex
+Hyundai Porter
+Hyundai Equus
+Hyundai Genesis
+Hyundai Maxcruz
+# Genesis
+Genesis G70
+Genesis G80
+Genesis G90
+Genesis EQ900
+Genesis GV60
+Genesis GV70
+Genesis GV80
+# Kia
+Kia K3
+Kia K5
+Kia K7
+Kia K8
+Kia K9
+Kia Morning
+Kia Ray
+Kia Picanto
+Kia Rio
+Kia Forte
+Kia Stinger
+Kia Niro
+Kia Seltos
+Kia Soul
+Kia Sportage
+Kia Sorento
+Kia Mohave
+Kia Carnival
+Kia Telluride
+Kia EV3
+Kia EV6
+Kia EV9
+Kia Bongo
+# Chevrolet / GM Korea
+Chevrolet Spark
+Chevrolet Malibu
+Chevrolet Cruze
+Chevrolet Trax
+Chevrolet Trailblazer
+Chevrolet Equinox
+Chevrolet Traverse
+Chevrolet Tahoe
+Chevrolet Colorado
+Chevrolet Silverado
+Chevrolet Camaro
+Chevrolet Corvette
+Chevrolet Bolt
+Chevrolet Impala
+# Renault Korea / Samsung
+Renault Samsung SM3
+Renault Samsung SM5
+Renault Samsung SM6
+Renault Samsung SM7
+Renault Samsung QM3
+Renault Samsung QM6
+Renault Samsung XM3
+Renault Arkana
+Renault Grand Koleos
+# KG Mobility / SsangYong
+SsangYong Tivoli
+SsangYong Korando
+SsangYong Rexton
+SsangYong Rexton Sports
+SsangYong Torres
+SsangYong Actyon
+# Mercedes-Benz
+Mercedes-Benz A-Class
+Mercedes-Benz C-Class
+Mercedes-Benz E-Class
+Mercedes-Benz S-Class
+Mercedes-Benz CLA
+Mercedes-Benz CLS
+Mercedes-Benz GLA
+Mercedes-Benz GLB
+Mercedes-Benz GLC
+Mercedes-Benz GLE
+Mercedes-Benz GLS
+Mercedes-Benz G-Class
+Mercedes-Benz EQE
+Mercedes-Benz EQS
+Mercedes-Benz Sprinter
+Mercedes-Maybach S-Class
+Mercedes-AMG GT
+# BMW
+BMW 1 Series
+BMW 2 Series
+BMW 3 Series
+BMW 4 Series
+BMW 5 Series
+BMW 6 Series GT
+BMW 7 Series
+BMW 8 Series
+BMW X1
+BMW X2
+BMW X3
+BMW X4
+BMW X5
+BMW X6
+BMW X7
+BMW Z4
+BMW i4
+BMW i5
+BMW i7
+BMW iX
+BMW M3
+BMW M5
+# Audi
+Audi A3
+Audi A4
+Audi A5
+Audi A6
+Audi A7
+Audi A8
+Audi Q2
+Audi Q3
+Audi Q5
+Audi Q7
+Audi Q8
+Audi e-tron
+Audi e-tron GT
+Audi TT
+Audi R8
+# Volkswagen
+Volkswagen Golf
+Volkswagen Jetta
+Volkswagen Passat
+Volkswagen Arteon
+Volkswagen Tiguan
+Volkswagen Touareg
+Volkswagen ID.4
+Volkswagen Polo
+# Porsche
+Porsche 911
+Porsche Cayenne
+Porsche Macan
+Porsche Panamera
+Porsche Taycan
+Porsche Boxster
+Porsche Cayman
+# Volvo
+Volvo S60
+Volvo S90
+Volvo V60
+Volvo V90
+Volvo XC40
+Volvo XC60
+Volvo XC90
+# Land Rover / Jaguar / Mini
+Land Rover Range Rover
+Land Rover Range Rover Sport
+Land Rover Range Rover Evoque
+Land Rover Range Rover Velar
+Land Rover Discovery
+Land Rover Discovery Sport
+Land Rover Defender
+Jaguar XE
+Jaguar XF
+Jaguar F-Pace
+Jaguar F-Type
+Mini Cooper
+Mini Countryman
+Mini Clubman
+# Toyota / Lexus
+Toyota Camry
+Toyota Corolla
+Toyota Prius
+Toyota RAV4
+Toyota Highlander
+Toyota Sienna
+Toyota Land Cruiser
+Toyota Tacoma
+Toyota Supra
+Toyota Alphard
+Lexus ES
+Lexus IS
+Lexus LS
+Lexus NX
+Lexus RX
+Lexus UX
+Lexus LX
+# Honda / Nissan / Infiniti / Mazda / Subaru / Mitsubishi
+Honda Accord
+Honda Civic
+Honda CR-V
+Honda HR-V
+Honda Pilot
+Honda Odyssey
+Nissan Altima
+Nissan Sentra
+Nissan Maxima
+Nissan Rogue
+Nissan Murano
+Nissan Pathfinder
+Nissan Leaf
+Nissan GT-R
+Nissan Z
+Infiniti Q50
+Infiniti QX50
+Infiniti QX60
+Mazda 3
+Mazda 6
+Mazda CX-5
+Mazda MX-5
+Subaru Outback
+Subaru Forester
+Mitsubishi Outlander
+# Ford / Lincoln / Jeep / Dodge / Cadillac / Tesla
+Ford Mustang
+Ford Explorer
+Ford Expedition
+Ford F-150
+Ford Ranger
+Ford Bronco
+Ford Focus
+Ford Escape
+Lincoln Continental
+Lincoln MKZ
+Lincoln Aviator
+Lincoln Nautilus
+Lincoln Navigator
+Jeep Wrangler
+Jeep Grand Cherokee
+Jeep Cherokee
+Jeep Compass
+Jeep Renegade
+Jeep Gladiator
+Dodge Challenger
+Dodge Charger
+Dodge Durango
+RAM 1500
+Cadillac CT6
+Cadillac CT5
+Cadillac XT4
+Cadillac XT5
+Cadillac XT6
+Cadillac Escalade
+Tesla Model 3
+Tesla Model S
+Tesla Model X
+Tesla Model Y
+Tesla Cybertruck
+# Others
+Peugeot 208
+Peugeot 308
+Peugeot 3008
+Peugeot 5008
+Citroen C5 Aircross
+DS 7
+Fiat 500
+Alfa Romeo Giulia
+Maserati Ghibli
+Maserati Levante
+Maserati Quattroporte
+Ferrari 488
+Ferrari Roma
+Ferrari F8
+Lamborghini Huracan
+Lamborghini Urus
+Bentley Continental GT
+Bentley Bentayga
+Bentley Flying Spur
+Rolls-Royce Ghost
+Rolls-Royce Phantom
+Rolls-Royce Cullinan
+Polestar 2
+BYD Atto 3
+BYD Seal
