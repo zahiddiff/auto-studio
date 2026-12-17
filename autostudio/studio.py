@@ -1,0 +1,522 @@
+"""Studio renderer: builds the showroom scene and composites the cut-out car.
+
+The scene recreates a professional turntable photo studio: a bright curved
+backdrop wall with the dealer's logo, a glossy grey floor with a round
+turntable, soft contact shadows and a floor reflection under the car.
+The car pixels themselves are never repainted, so the photo stays truthful.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+
+from .config import BRAND_DIR
+
+SIZES = {"4:3": (1600, 1200), "16:10": (1600, 1000), "16:9": (1920, 1080), "1:1": (1400, 1400), "5:3": (1600, 960)}
+
+PRESETS = {
+    "classic": {"wall": "#e3e6e9", "floor": "#7c8086", "turntable": True, "gloss": 0.55},
+    "bright": {"wall": "#f3f4f5", "floor": "#b9bcc0", "turntable": True, "gloss": 0.40},
+    "dark": {"wall": "#3a3d42", "floor": "#24262a", "turntable": True, "gloss": 0.65},
+    "warm": {"wall": "#ebe6df", "floor": "#968d84", "turntable": True, "gloss": 0.45},
+}
+
+
+@dataclass
+class StudioSettings:
+    preset: str = "classic"
+    size: str = "16:10"
+    wall: str = "#e3e6e9"
+    floor: str = "#7c8086"
+    turntable: bool = True
+    gloss: float = 0.55           # floor reflection strength 0..1
+    shadow: float = 0.75          # contact-shadow strength 0..1
+    horizon: float = 0.60         # where the wall meets the floor (fraction of height)
+    car_width: float = 0.74       # max car width, fraction of image width
+    car_height: float = 0.50      # max car height, fraction of image height
+    car_bottom: float = 0.85      # y of the tyres (fraction of height)
+    auto_tone: bool = True        # gently match car exposure to the studio
+    # brand / logo on the wall
+    logo_mode: str = "text"       # "text" | "image" | "none"
+    logo_file: str = ""           # file name inside data/brand
+    logo_text: str = "My Motors"
+    logo_tagline: str = "Trusted"
+    logo_color: str = "#c8202f"
+    tagline_color: str = "#c98a2b"
+    logo_x: float = 0.66          # logo centre, fraction of width
+    logo_y: float = 0.17          # logo centre, fraction of height
+    logo_w: float = 0.26          # logo width, fraction of image width
+    # watermark bottom-right
+    watermark: bool = True
+    watermark_text: str = ""      # empty -> uses logo text
+    watermark_opacity: float = 0.55
+    # licence-plate cover badge
+    plate_color: str = "#d0202e"
+    plate_text: str = ""          # empty -> uses logo text
+    plate_use_logo: bool = False  # put the uploaded logo on the badge instead of text
+    seg_model: str = "auto"         # auto | birefnet-general | birefnet-lite | isnet-general
+    jpeg_quality: int = 92
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "StudioSettings":
+        known = {k: v for k, v in (d or {}).items() if k in cls.__dataclass_fields__}
+        return cls(**known)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    def scene_key(self) -> str:
+        keys = ["size", "wall", "floor", "turntable", "gloss", "horizon", "logo_mode", "logo_file", "logo_text",
+                "logo_tagline", "logo_color", "tagline_color", "logo_x", "logo_y", "logo_w"]
+        logo_mtime = 0.0
+        if self.logo_file and (BRAND_DIR / self.logo_file).exists():
+            logo_mtime = (BRAND_DIR / self.logo_file).stat().st_mtime
+        raw = json.dumps([getattr(self, k) for k in keys] + [logo_mtime])
+        return hashlib.md5(raw.encode()).hexdigest()
+
+
+@dataclass
+class ItemAdjust:
+    scale: float = 1.0       # multiply car size
+    dx: float = 0.0          # horizontal shift, fraction of width
+    dy: float = 0.0          # vertical shift, fraction of height
+    exposure: float = 0.0    # -1..1
+    flip: bool = False
+    plates: list = field(default_factory=list)  # [[x0,y0,x1,y1]] in output fractions
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ItemAdjust":
+        known = {k: v for k, v in (d or {}).items() if k in cls.__dataclass_fields__}
+        return cls(**known)
+
+
+# ----------------------------------------------------------------- helpers
+
+def _rgb(hexstr: str) -> np.ndarray:
+    h = hexstr.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], dtype=np.float32)
+
+
+def _noise(h: int, w: int, scale: int, seed: int) -> np.ndarray:
+    """Smooth value noise in 0..1 (cheap: random grid upscaled bicubically)."""
+    rng = np.random.default_rng(seed)
+    g = rng.random((max(2, h // scale + 2), max(2, w // scale + 2))).astype(np.float32)
+    im = Image.fromarray((g * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC)
+    return np.asarray(im, dtype=np.float32) / 255.0
+
+
+def _blur(a: np.ndarray, r: float) -> np.ndarray:
+    im = Image.fromarray(np.clip(a * 255, 0, 255).astype(np.uint8))
+    return np.asarray(im.filter(ImageFilter.GaussianBlur(r)), dtype=np.float32) / 255.0
+
+
+_FONT_CANDIDATES = {
+    "bold": ["arialbd.ttf", "Arial Bold.ttf", "segoeuib.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf",
+             "/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
+    "script": ["segoesc.ttf", "Segoe Script.ttf", "Brush Script.ttf", "/System/Library/Fonts/Supplemental/Brush Script.ttf",
+               "ariali.ttf", "DejaVuSerif-Italic.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Italic.ttf",
+               "DejaVuSans-Oblique.ttf"],
+}
+
+
+@lru_cache(maxsize=64)
+def _font(kind: str, size: int):
+    for name in _FONT_CANDIDATES[kind]:
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def text_logo(text: str, tagline: str, color: str, tag_color: str, height: int = 260) -> Image.Image:
+    """Two-line logo: small slanted tagline above the left of a bold wordmark (RGBA)."""
+    main_f = _font("bold", height)
+    tag_f = _font("script", int(height * 0.45))
+    probe = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
+    pad = int(height * 0.1)
+
+    mb = probe.textbbox((0, 0), text or " ", font=main_f)
+    main = Image.new("RGBA", (mb[2] - mb[0] + pad * 2, mb[3] - mb[1] + pad * 2), (0, 0, 0, 0))
+    ImageDraw.Draw(main).text((pad - mb[0], pad - mb[1]), text, font=main_f, fill=color)
+
+    if not tagline:
+        return main.crop(main.getbbox() or (0, 0, *main.size))
+
+    tb = probe.textbbox((0, 0), tagline, font=tag_f)
+    tag = Image.new("RGBA", (tb[2] - tb[0] + pad * 2, tb[3] - tb[1] + pad * 2), (0, 0, 0, 0))
+    ImageDraw.Draw(tag).text((pad - tb[0], pad - tb[1]), tagline, font=tag_f, fill=tag_color)
+    tag = tag.rotate(9, resample=Image.BICUBIC, expand=True)
+    tag = tag.crop(tag.getbbox() or (0, 0, *tag.size))
+    # underline swoosh under the tagline, like a signature
+    sw = Image.new("RGBA", (tag.width + pad, max(4, height // 12)), (0, 0, 0, 0))
+    ImageDraw.Draw(sw).line((0, sw.height - 2, sw.width, 1), fill=tag_color, width=max(2, height // 40))
+
+    main = main.crop(main.getbbox() or (0, 0, *main.size))
+    overlap = int(tag.height * 0.18)
+    W = max(main.width, tag.width + int(height * 0.12))
+    H = tag.height + sw.height + main.height - overlap
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    img.alpha_composite(tag, (int(height * 0.06), 0))
+    img.alpha_composite(sw, (int(height * 0.02), tag.height - sw.height // 2))
+    img.alpha_composite(main, (0, tag.height + sw.height - overlap))
+    return img
+
+
+def brand_logo(s: StudioSettings) -> Image.Image | None:
+    if s.logo_mode == "image" and s.logo_file:
+        p = BRAND_DIR / s.logo_file
+        if p.exists():
+            im = Image.open(p)
+            im.load()
+            return im.convert("RGBA")
+    if s.logo_mode in ("text", "image") and (s.logo_text or s.logo_tagline):
+        return text_logo(s.logo_text, s.logo_tagline, s.logo_color, s.tagline_color)
+    return None
+
+
+# ----------------------------------------------------------------- scene
+
+def floor_geometry(s: StudioSettings, W: int, H: int) -> dict:
+    hy = int(H * s.horizon)
+    cy = int(H * (s.car_bottom - 0.035))
+    rx = int(W * 0.47)
+    ry = max(20, int((H - hy) * 0.40))
+    return {"hy": hy, "cx": W // 2, "cy": cy, "rx": rx, "ry": ry}
+
+
+_scene_cache: dict[str, Image.Image] = {}
+
+
+def render_scene(s: StudioSettings) -> Image.Image:
+    key = s.scene_key()
+    if key in _scene_cache:
+        return _scene_cache[key].copy()
+    W, H = SIZES.get(s.size, SIZES["16:10"])
+    g = floor_geometry(s, W, H)
+    hy = g["hy"]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    nx = (xx - W / 2) / (W / 2)            # -1..1
+
+    wall_c = _rgb(s.wall)
+    floor_c = _rgb(s.floor)
+    img = np.zeros((H, W, 3), np.float32)
+
+    # --- backdrop wall: soft light falloff, brightest just above the car
+    vy = yy / max(hy, 1)
+    light = 1.0 - 0.10 * (nx ** 2) - 0.07 * (1 - vy) ** 2 + 0.02 * vy
+    light += (_noise(H, W, 220, 1) - 0.5) * 0.025       # large soft blotches
+    wall = wall_c[None, None, :] * light[..., None]
+    # grime band where the cyclorama curves into the floor
+    band = np.exp(-((yy - hy) / (H * 0.018)) ** 2)
+    grime = (_noise(H, W, 14, 2) * 0.5 + _noise(H, W, 50, 3) * 0.5)
+    wall -= (band * (grime - 0.3).clip(0, 1) * 26 * np.clip(wall_c.mean() / 220.0, 0.2, 1.0))[..., None]
+
+    # --- floor: glossy grey; lighter at the back (reflects the wall)
+    fy = np.clip((yy - hy) / max(H - hy, 1), 0, 1)
+    floor_light = 1.0 + 0.30 * np.exp(-fy * 5.5) * s.gloss - 0.10 * fy - 0.06 * nx ** 2
+    floor = floor_c[None, None, :] * floor_light[..., None]
+    floor += ((wall_c - floor_c) * 0.35 * s.gloss)[None, None, :] * np.exp(-fy * 9)[..., None]
+    texture = (_noise(H, W, 3, 4) - 0.5) * 8 + (_noise(H, W, 90, 5) - 0.5) * 9
+    floor += (texture * np.clip(floor_c.mean() / 130.0, 0.35, 1.2))[..., None]
+    # faint vertical streaks: reflections of the studio lights on the wet-look floor
+    streak = np.exp(-((nx - 0.55) / 0.10) ** 2) + np.exp(-((nx + 0.6) / 0.12) ** 2)
+    floor += (streak * np.exp(-fy * 3) * 14 * s.gloss)[..., None]
+
+    # blend wall -> floor with a soft cove instead of a hard line
+    t = np.clip((yy - (hy - H * 0.02)) / (H * 0.05), 0, 1)[..., None]
+    t = t * t * (3 - 2 * t)
+    img = wall * (1 - t) + floor * t
+
+    # --- turntable
+    if s.turntable:
+        cx, cy, rx, ry = g["cx"], g["cy"], g["rx"], g["ry"]
+        d = np.sqrt(((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2)
+        inside = np.clip((1.0 - d) * rx / 2.0, 0, 1)   # anti-aliased disc
+        img -= (inside * 16)[..., None]
+        rim = np.exp(-((d - 1.0) * rx / 3.0) ** 2)
+        upper = (yy < cy).astype(np.float32)
+        img += (rim * (16 + 14 * upper))[..., None]                     # light rim edge
+        rim_dark = np.exp(-((d - 1.014) * rx / 3.0) ** 2)
+        img -= (rim_dark * 26)[..., None]                               # gap around the disc
+        ring = np.exp(-((d - 0.62) * rx / 1.6) ** 2)
+        img -= (ring * 9)[..., None]                                    # inner seam
+        img += (inside * np.exp(-((yy - (cy - ry * 0.55)) / (ry * 0.5)) ** 2) * 8 * s.gloss)[..., None]
+
+    # vignette
+    vig = 1.0 - 0.10 * ((nx ** 2) * 0.7 + ((yy / H - 0.5) * 2) ** 2 * 0.3)
+    img *= vig[..., None]
+    scene = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB")
+
+    # --- logo painted on the wall
+    logo = brand_logo(s)
+    if logo is not None:
+        lw = max(10, int(W * s.logo_w))
+        lh = max(1, int(logo.height * lw / logo.width))
+        if lh > hy * 0.6:
+            lh = int(hy * 0.6)
+            lw = int(logo.width * lh / logo.height)
+        logo = logo.resize((lw, lh), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.6))
+        a = np.asarray(logo.getchannel("A"), np.float32) / 255 * 0.93
+        x0 = int(W * s.logo_x - lw / 2)
+        y0 = int(H * s.logo_y - lh / 2)
+        x0 = min(max(0, x0), W - lw)
+        y0 = min(max(0, y0), max(0, hy - lh))
+        region = np.asarray(scene, np.float32)[y0:y0 + lh, x0:x0 + lw]
+        lrgb = np.asarray(logo.convert("RGB"), np.float32)
+        # take on the wall's lighting so the logo looks printed on it
+        shade = region.mean(axis=2, keepdims=True) / max(1.0, float(wall_c.mean()))
+        painted = lrgb * np.clip(shade, 0.6, 1.1)
+        out = region * (1 - a[..., None]) + painted * a[..., None]
+        arr = np.asarray(scene).copy()
+        arr[y0:y0 + lh, x0:x0 + lw] = np.clip(out, 0, 255).astype(np.uint8)
+        scene = Image.fromarray(arr)
+
+    if len(_scene_cache) > 8:
+        _scene_cache.clear()
+    _scene_cache[key] = scene
+    return scene.copy()
+
+
+# ----------------------------------------------------------------- car
+
+def prepare_cutout(photo: Image.Image, mask: Image.Image) -> Image.Image:
+    """RGBA cut-out with edge colour decontamination (removes old-background halo)."""
+    rgb = np.asarray(photo.convert("RGB"), np.float32)
+    a = np.asarray(mask, np.float32) / 255.0
+    # estimate pure foreground colour near the edges from the opaque interior
+    solid = (a > 0.97).astype(np.float32)
+    r = max(2, int(max(photo.size) / 400))
+    num = np.stack([_blur_f(rgb[..., c] * solid, r) for c in range(3)], -1)
+    den = _blur_f(solid, r)[..., None]
+    est = np.where(den > 1e-3, num / np.maximum(den, 1e-3), rgb)
+    w = np.clip((0.97 - a) / 0.5, 0, 1)[..., None] * (den > 0.02)
+    rgb = rgb * (1 - w) + est * w
+    out = np.dstack([np.clip(rgb, 0, 255), a * 255]).astype(np.uint8)
+    im = Image.fromarray(out, "RGBA")
+    bbox = Image.fromarray((a > 0.08).astype(np.uint8) * 255).getbbox()
+    return im.crop(bbox) if bbox else im
+
+
+def _blur_f(a: np.ndarray, r: float) -> np.ndarray:
+    """Float box blur (applied twice ~ gaussian) using cumulative sums."""
+    r = int(max(1, r))
+    out = a.astype(np.float32)
+    for _ in range(2):
+        for axis in (0, 1):
+            pad = [(0, 0), (0, 0)]
+            pad[axis] = (r + 1, r)
+            c = np.cumsum(np.pad(out, pad, mode="edge"), axis=axis, dtype=np.float64)
+            hi = np.take(c, np.arange(2 * r + 1, c.shape[axis]), axis=axis)
+            lo = np.take(c, np.arange(0, c.shape[axis] - 2 * r - 1), axis=axis)
+            out = ((hi - lo) / (2 * r + 1)).astype(np.float32)
+    return out
+
+
+def _auto_tone(car: Image.Image, strength: float, exposure: float) -> Image.Image:
+    rgb = np.asarray(car.convert("RGB"), np.float32)
+    a = np.asarray(car.getchannel("A"), np.float32) / 255
+    if strength > 0:
+        lum = rgb.mean(axis=2)
+        m = a > 0.5
+        if m.sum() > 100:
+            mean = float(lum[m].mean())
+            target_mean = 118.0
+            gain = np.clip(target_mean / max(mean, 1), 0.75, 1.35)
+            rgb = rgb * (1 + (gain - 1) * strength)
+            # slight cool neutralisation of strong colour casts (outdoor sun, sodium lights)
+            means = np.array([rgb[..., c][m].mean() for c in range(3)])
+            cast = means - means.mean()
+            rgb -= cast[None, None, :] * 0.35 * strength
+    if exposure:
+        rgb *= 2 ** (exposure * 0.8)
+    out = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
+    out.putalpha(car.getchannel("A"))
+    return out
+
+
+def _lower_hull(xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """Ground line under the car: the lower convex hull of its bottom outline
+    (touches the tyres), evaluated at every x in xs. y grows downwards."""
+    hull: list[tuple[float, float]] = []
+    for x, y in zip(xs.tolist(), ys.tolist()):
+        while len(hull) >= 2:
+            (x1, y1), (x2, y2) = hull[-2], hull[-1]
+            # keep only turns that bulge downwards (max y side)
+            if (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1) >= 0:
+                hull.pop()
+            else:
+                break
+        hull.append((x, y))
+    hx = np.array([h[0] for h in hull], np.float32)
+    hy = np.array([h[1] for h in hull], np.float32)
+    return np.interp(xs, hx, hy)
+
+
+def _shadow_layer(alpha: np.ndarray, x0: int, y0: int, W: int, H: int) -> np.ndarray:
+    ch, cw = alpha.shape
+    solid = alpha > 0.5
+    has = solid.any(axis=0)
+    shade = np.zeros((H, W), np.float32)
+    if has.sum() < 4:
+        return shade
+    cols = np.where(has)[0]
+    bottom = (ch - 1 - np.argmax(solid[::-1, :], axis=0)).astype(np.float32)[cols]
+    ground = _lower_hull(cols.astype(np.float32), bottom)
+    occl = np.zeros((H, W), np.float32)
+    contact = np.zeros((H, W), np.float32)
+    pool = np.zeros((H, W), np.float32)
+    t_contact = max(2, int(ch * 0.012))
+    t_pool = max(3, int(ch * 0.05))
+    for c, b, g in zip(cols.tolist(), bottom.tolist(), ground.tolist()):
+        x = x0 + c
+        if not 0 <= x < W:
+            continue
+        yb, yg = int(y0 + b), int(y0 + g)
+        a, z = max(0, yb - 2), min(H, yg + 1)
+        if z > a:
+            occl[a:z, x] = 1.0                      # dark gap under the body, between the wheels
+        a, z = max(0, yg - t_contact), min(H, yg + t_contact)
+        if z > a:
+            contact[a:z, x] = 1.0                   # tyre contact line
+        a, z = max(0, yg - t_pool), min(H, yg + t_pool // 2)
+        if z > a:
+            pool[a:z, x] = 1.0                      # soft ambient pool
+    shade += _blur(occl, max(1.5, ch * 0.012)) * 0.80
+    shade += _blur(contact, max(1.5, ch * 0.008)) * 0.95
+    shade += _blur(pool, max(4.0, ch * 0.06)) * 0.55
+    return np.clip(shade, 0, 1)
+
+
+def composite(scene: Image.Image, cutout: Image.Image, s: StudioSettings, adj: ItemAdjust) -> Image.Image:
+    W, H = scene.size
+    g = floor_geometry(s, W, H)
+    car = ImageOps.mirror(cutout) if adj.flip else cutout
+    car = _auto_tone(car, 0.6 if s.auto_tone else 0.0, adj.exposure)
+
+    # size: fit width, but never taller than the space above the floor line allows
+    target_w = W * s.car_width * adj.scale
+    max_h = H * s.car_height * adj.scale
+    k = min(target_w / car.width, max_h / car.height)
+    cw, ch = max(1, int(car.width * k)), max(1, int(car.height * k))
+    car = car.resize((cw, ch), Image.LANCZOS)
+    alpha = np.asarray(car.getchannel("A"), np.float32) / 255
+
+    # find the tyre contact line: lowest rows that are mostly opaque
+    rows = (alpha > 0.5).sum(axis=1)
+    solid_rows = np.where(rows > max(3, cw * 0.02))[0]
+    bottom = int(solid_rows[-1]) if len(solid_rows) else ch - 1
+
+    x0 = int(W / 2 - cw / 2 + adj.dx * W)
+    y_contact = int(H * s.car_bottom + adj.dy * H)
+    y0 = y_contact - bottom
+
+    canvas = scene.convert("RGBA")
+
+    # ---- floor reflection
+    if s.gloss > 0:
+        refl = ImageOps.flip(car.crop((0, 0, cw, bottom + 1)))
+        rh = refl.height
+        ra = np.asarray(refl.getchannel("A"), np.float32) / 255
+        fade = np.clip(1 - np.arange(rh) / (rh * 0.42), 0, 1) ** 1.6
+        ra = ra * fade[:, None] * 0.30 * s.gloss
+        rr = np.asarray(refl.convert("RGB"), np.float32) * 0.85
+        rimg = Image.fromarray(np.dstack([np.clip(rr, 0, 255), ra * 255]).astype(np.uint8), "RGBA")
+        rimg = rimg.filter(ImageFilter.GaussianBlur(max(1.0, cw / 500)))
+        _paste_clipped(canvas, rimg, x0, y0 + bottom + 1)
+
+    # ---- shadows (built on a full-size layer, then multiplied in)
+    shade = _shadow_layer(alpha, x0, y0, W, H)
+    cur = np.asarray(canvas, np.float32)
+    cur[..., :3] *= (1 - np.clip(shade * s.shadow, 0, 0.85))[..., None]
+    canvas = Image.fromarray(np.clip(cur, 0, 255).astype(np.uint8), "RGBA")
+
+    # ---- the car
+    _paste_clipped(canvas, car, x0, y0)
+
+    # ---- plate covers
+    for p in adj.plates or []:
+        draw_plate_badge(canvas, p, s)
+
+    # ---- watermark
+    if s.watermark:
+        wm_text = s.watermark_text or s.logo_text
+        if wm_text:
+            f = _font("bold", int(H * 0.045))
+            layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+            dr = ImageDraw.Draw(layer)
+            bb = dr.textbbox((0, 0), wm_text, font=f)
+            tx = W - (bb[2] - bb[0]) - int(W * 0.025) - bb[0]
+            ty = H - (bb[3] - bb[1]) - int(H * 0.03) - bb[1]
+            dr.text((tx, ty), wm_text, font=f, fill=(255, 255, 255, int(255 * s.watermark_opacity)))
+            canvas.alpha_composite(layer)
+    return canvas.convert("RGB")
+
+
+def _paste_clipped(canvas: Image.Image, im: Image.Image, x: int, y: int) -> None:
+    sx0, sy0 = max(0, -x), max(0, -y)
+    sx1, sy1 = min(im.width, canvas.width - x), min(im.height, canvas.height - y)
+    if sx1 <= sx0 or sy1 <= sy0:
+        return
+    canvas.alpha_composite(im.crop((sx0, sy0, sx1, sy1)), (x + sx0, y + sy0))
+
+
+def draw_plate_badge(canvas: Image.Image, rect, s: StudioSettings) -> None:
+    W, H = canvas.size
+    x0, y0, x1, y1 = rect
+    x0, x1 = sorted((int(x0 * W), int(x1 * W)))
+    y0, y1 = sorted((int(y0 * H), int(y1 * H)))
+    bw, bh = x1 - x0, y1 - y0
+    if bw < 6 or bh < 4:
+        return
+    badge = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(badge)
+    dr.rounded_rectangle((0, 0, bw - 1, bh - 1), radius=max(2, bh // 8), fill=s.plate_color,
+                         outline=(255, 255, 255, 90), width=max(1, bh // 30))
+    inner = None
+    if s.plate_use_logo and s.logo_mode == "image" and s.logo_file:
+        lg = brand_logo(s)
+        if lg is not None:
+            inner = lg
+    if inner is None:
+        txt = s.plate_text or s.logo_text or ""
+        if txt:
+            f = _font("bold", max(8, int(bh * 0.55)))
+            bb = dr.textbbox((0, 0), txt, font=f)
+            tw, th = bb[2] - bb[0], bb[3] - bb[1]
+            if tw > bw * 0.88:
+                f = _font("bold", max(6, int(bh * 0.55 * bw * 0.88 / tw)))
+                bb = dr.textbbox((0, 0), txt, font=f)
+                tw, th = bb[2] - bb[0], bb[3] - bb[1]
+            dr.text(((bw - tw) / 2 - bb[0], (bh - th) / 2 - bb[1]), txt, font=f, fill="white")
+    else:
+        k = min(bw * 0.85 / inner.width, bh * 0.75 / inner.height)
+        inner = inner.resize((max(1, int(inner.width * k)), max(1, int(inner.height * k))), Image.LANCZOS)
+        badge.alpha_composite(inner, ((bw - inner.width) // 2, (bh - inner.height) // 2))
+    canvas.alpha_composite(badge, (x0, y0))
+
+
+def render(photo: Image.Image, mask: Image.Image, s: StudioSettings, adj: ItemAdjust) -> Image.Image:
+    return composite(render_scene(s), prepare_cutout(photo, mask), s, adj)
+
+
+def load_photo(path: Path, max_side: int = 2600) -> Image.Image:
+    im = Image.open(path)
+    im = ImageOps.exif_transpose(im)
+    im = im.convert("RGB")
+    if max(im.size) > max_side:
+        k = max_side / max(im.size)
+        im = im.resize((int(im.width * k), int(im.height * k)), Image.LANCZOS)
+    return im
+

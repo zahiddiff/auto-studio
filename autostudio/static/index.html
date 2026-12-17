@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark"></span>Auto Studio</div>
+  <nav class="tabs" id="tabs">
+    <button data-view="photos">Photos</button>
+    <button data-view="settings">Studio settings</button>
+    <button data-view="library">Download Library</button>
+  </nav>
+  <div class="top-right">
+    <span class="chip" id="hw-chip">…</span>
+    <a class="gh" id="gh-link" href="#" target="_blank" rel="noopener" title="Project on GitHub">GitHub ↗</a>
+  </div>
+</header>
+
+<main>
+  <!-- ============ DOWNLOAD LIBRARY ============ -->
+  <section class="view" id="view-library">
+    <div class="lib-head">
+      <div>
+        <h1>Download Library</h1>
+        <p class="muted">Auto Studio runs entirely on this PC. Before the first picture it needs a few AI models.
+          They download once; after that the app works offline.</p>
+      </div>
+      <div class="lib-actions">
+        <button class="btn primary" id="btn-dl-required">Download all required</button>
+        <button class="btn" id="btn-continue" disabled>Continue to studio →</button>
+      </div>
+    </div>
+    <div class="lib-summary" id="lib-summary"></div>
+    <h3 class="section-title">Required</h3>
+    <div class="lib-list" id="lib-required"></div>
+    <h3 class="section-title">Optional upgrades</h3>
+    <div class="lib-list" id="lib-optional"></div>
+  </section>
+
+  <!-- ============ PHOTOS ============ -->
+  <section class="view" id="view-photos">
+    <div class="toolbar">
+      <label class="btn primary">+ Add photos<input type="file" id="file-input" accept="image/*" multiple hidden></label>
+      <button class="btn" id="btn-folder">Import folder…</button>
+      <span class="sep"></span>
+      <button class="btn" id="btn-select-all">Select all</button>
+      <button class="btn" id="btn-identify" data-needs-sel>Identify car</button>
+      <button class="btn" id="btn-identify-one" data-needs-sel title="Use all selected photos together: more accurate">Identify as one car</button>
+      <button class="btn" id="btn-rename" data-needs-sel>Rename…</button>
+      <button class="btn" id="btn-rerender">Re-render</button>
+      <button class="btn danger" id="btn-delete" data-needs-sel>Delete</button>
+      <span class="grow"></span>
+      <button class="btn primary" id="btn-export">Export ⬇</button>
+    </div>
+    <div class="statusline" id="statusline"></div>
+    <div class="dropzone" id="dropzone">
+      <div class="empty" id="empty">
+        <div class="empty-icon">🚗</div>
+        <h2>Drop car photos here</h2>
+        <p class="muted">Or use <b>Add photos</b> / <b>Import folder</b>. Each photo is cut out and placed in your studio automatically.</p>
+      </div>
+      <div class="grid" id="grid"></div>
+    </div>
+  </section>
+
+  <!-- ============ SETTINGS ============ -->
+  <section class="view" id="view-settings">
+    <div class="settings-layout">
+      <form class="settings-panel" id="settings-form" onsubmit="return false">
+        <h3>Studio style</h3>
+        <div class="presets" id="presets"></div>
+        <div class="row"><label>Picture size</label><select name="size" id="sizes"></select></div>
+        <div class="row"><label>Wall colour</label><input type="color" name="wall"></div>
+        <div class="row"><label>Floor colour</label><input type="color" name="floor"></div>
+        <div class="row"><label>Turntable</label><input type="checkbox" name="turntable"></div>
+        <div class="row"><label>Floor reflection</label><input type="range" name="gloss" min="0" max="1" step="0.05"></div>
+        <div class="row"><label>Shadow</label><input type="range" name="shadow" min="0" max="1" step="0.05"></div>
+        <div class="row"><label>Car width</label><input type="range" name="car_width" min="0.4" max="0.95" step="0.01"></div>
+        <div class="row"><label>Car height</label><input type="range" name="car_height" min="0.3" max="0.8" step="0.01"></div>
+        <div class="row"><label>Floor position</label><input type="range" name="car_bottom" min="0.7" max="0.95" step="0.01"></div>
+        <div class="row"><label>Wall / floor line</label><input type="range" name="horizon" min="0.4" max="0.8" step="0.01"></div>
+        <div class="row"><label>Auto exposure</label><input type="checkbox" name="auto_tone"></div>
+
+        <h3>Dealership logo on the wall</h3>
+        <div class="seg" id="logo-mode">
+          <label><input type="radio" name="logo_mode" value="text"> Text logo</label>
+          <label><input type="radio" name="logo_mode" value="image"> Upload logo</label>
+          <label><input type="radio" name="logo_mode" value="none"> No logo</label>
+        </div>
+        <div class="logo-text-fields">
+          <div class="row"><label>Name</label><input type="text" name="logo_text" maxlength="40"></div>
+          <div class="row"><label>Small tagline</label><input type="text" name="logo_tagline" maxlength="30"></div>
+          <div class="row"><label>Name colour</label><input type="color" name="logo_color"></div>
+          <div class="row"><label>Tagline colour</label><input type="color" name="tagline_color"></div>
+        </div>
+        <div class="logo-image-fields">
+          <div class="row"><label>Logo file</label>
+            <label class="btn small">Choose PNG…<input type="file" id="logo-file" accept="image/*" hidden></label>
+            <img id="logo-thumb" alt="" class="logo-thumb">
+          </div>
+          <p class="hint">Use a PNG with a transparent background for the cleanest result.</p>
+        </div>
+        <div class="row"><label>Logo left ↔ right</label><input type="range" name="logo_x" min="0.1" max="0.9" step="0.01"></div>
+        <div class="row"><label>Logo up ↕ down</label><input type="range" name="logo_y" min="0.05" max="0.5" step="0.01"></div>
+        <div class="row"><label>Logo size</label><input type="range" name="logo_w" min="0.08" max="0.5" step="0.01"></div>
+
+        <h3>Watermark (bottom right)</h3>
+        <div class="row"><label>Show watermark</label><input type="checkbox" name="watermark"></div>
+        <div class="row"><label>Text</label><input type="text" name="watermark_text" placeholder="(same as logo name)" maxlength="40"></div>
+        <div class="row"><label>Opacity</label><input type="range" name="watermark_opacity" min="0.1" max="1" step="0.05"></div>
+
+        <h3>Number-plate cover</h3>
+        <div class="row"><label>Badge colour</label><input type="color" name="plate_color"></div>
+        <div class="row"><label>Badge text</label><input type="text" name="plate_text" placeholder="(same as logo name)" maxlength="30"></div>
+        <div class="row"><label>Use logo image</label><input type="checkbox" name="plate_use_logo"></div>
+        <p class="hint">Draw plate covers per photo in the photo editor (click a photo).</p>
+
+        <h3>Quality</h3>
+        <div class="row"><label>Background removal</label>
+          <select name="seg_model">
+            <option value="auto">Automatic (best for this PC)</option>
+            <option value="birefnet-general">BiRefNet General (best)</option>
+            <option value="birefnet-lite">BiRefNet Lite</option>
+            <option value="isnet-general">ISNet (low memory)</option>
+          </select></div>
+        <p class="hint" id="seg-in-use"></p>
+        <div class="row"><label>JPEG quality</label><input type="range" name="jpeg_quality" min="70" max="100" step="1"></div>
+        <div class="settings-buttons">
+          <button class="btn primary" id="btn-apply-all" type="button">Apply to all photos</button>
+          <button class="btn" id="btn-recut" type="button" title="Redo background removal with the selected model">Redo cut-outs</button>
+        </div>
+      </form>
+      <div class="preview-pane">
+        <div class="preview-head">
+          <span>Live preview</span>
+          <select id="preview-item"><option value="">Empty studio</option></select>
+        </div>
+        <div class="preview-box"><img id="preview-img" alt="Studio preview"><div class="spinner" id="preview-spin"></div></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ============ EDITOR MODAL ============ -->
+<div class="modal" id="editor" hidden>
+  <div class="modal-card editor">
+    <div class="editor-stage">
+      <div class="stage-top">
+        <div class="seg small">
+          <button id="ed-after" class="on">Studio</button><button id="ed-before">Original</button>
+        </div>
+        <span class="muted" id="ed-src"></span>
+        <span class="grow"></span>
+        <button class="btn small" id="ed-prev">←</button>
+        <button class="btn small" id="ed-next">→</button>
+        <button class="btn small" id="ed-close">✕</button>
+      </div>
+      <div class="stage" id="ed-stage">
+        <img id="ed-img" alt="">
+        <div class="plate-layer" id="ed-plates"></div>
+        <div class="spinner" id="ed-spin"></div>
+      </div>
+    </div>
+    <aside class="editor-side">
+      <h3>Car name</h3>
+      <div class="name-row">
+        <input type="text" id="ed-name" placeholder="e.g. Hyundai Grandeur 2023" maxlength="80">
+        <button class="btn small primary" id="ed-save-name">Save</button>
+      </div>
+      <button class="btn small" id="ed-identify">🔍 Identify car with AI</button>
+      <div class="ident" id="ed-ident"></div>
+
+      <h3>Position</h3>
+      <div class="row"><label>Size</label><input type="range" id="adj-scale" min="0.6" max="1.4" step="0.01"></div>
+      <div class="row"><label>Left ↔ right</label><input type="range" id="adj-dx" min="-0.25" max="0.25" step="0.005"></div>
+      <div class="row"><label>Up ↕ down</label><input type="range" id="adj-dy" min="-0.15" max="0.1" step="0.005"></div>
+      <div class="row"><label>Brightness</label><input type="range" id="adj-exposure" min="-1" max="1" step="0.05"></div>
+      <div class="row"><label>Mirror</label><input type="checkbox" id="adj-flip"></div>
+      <button class="btn small" id="adj-reset">Reset position</button>
+
+      <h3>Number-plate cover</h3>
+      <p class="hint">Click “Draw”, then drag a box over the plate on the studio picture.</p>
+      <div class="plate-buttons">
+        <button class="btn small" id="plate-draw">✎ Draw cover</button>
+        <button class="btn small" id="plate-clear">Remove covers</button>
+      </div>
+
+      <div class="editor-foot">
+        <a class="btn primary" id="ed-download" href="#">Download</a>
+        <button class="btn danger" id="ed-delete">Delete photo</button>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- ============ DIALOG ============ -->
+<div class="modal" id="dialog" hidden>
+  <div class="modal-card dialog">
+    <h3 id="dlg-title"></h3>
+    <div id="dlg-body"></div>
+    <div class="dlg-buttons" id="dlg-buttons"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<footer class="footer">Auto Studio <span id="ver"></span> · <a id="gh-foot" href="#" target="_blank" rel="noopener">github.com/zahiddiff/auto-studio</a></footer>
+<script src="/static/app.js"></script>
+</body>
+</html>

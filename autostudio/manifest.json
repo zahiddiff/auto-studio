@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "isnet-general",
+      "kind": "model",
+      "name": "ISNet (background removal, low memory)",
+      "description": "Light background-removal model: about 1 GB of RAM and 1-2 seconds per photo on a normal CPU. Used when the PC has less than 16 GB RAM or BiRefNet is not downloaded. Apache-2.0 license.",
+      "required": true,
+      "files": [
+        {
+          "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
+          "path": "isnet-general-use.onnx",
+          "size": 178648008,
+          "md5": "fc16ebd8b0c10d971d3513d564d01e29"
+        }
+      ]
+    },
+    {
+      "id": "birefnet-general",
+      "kind": "model",
+      "name": "BiRefNet General (best background removal)",
+      "description": "Best cut-out quality: clean wheels, mirrors and antenna. Needs 16 GB RAM (about 9 GB while working) or a graphics card; about 15-20 s per photo on CPU, under 1 s on GPU. MIT license. Recommended.",
+      "required": false,
+      "files": [
+        {
+          "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-epoch_244.onnx",
+          "path": "birefnet-general.onnx",
+          "size": 972666916,
+          "md5": "7a35a0141cbbc80de11d9c9a28f52697"
+        }
+      ]
+    },
+    {
+      "id": "clip-vit-b16",
+      "kind": "model",
+      "name": "CLIP ViT-B/16 (car identification)",
+      "description": "Guesses make and model from the photo so you can rename cars. Can be wrong: always check. OpenAI CLIP, MIT license.",
+      "required": true,
+      "files": [
+        {
+          "url": "https://clip-as-service.s3.us-east-2.amazonaws.com/models-436c69702d61732d53657276696365/onnx/ViT-B-16/visual.onnx",
+          "path": "clip-vit-b16/visual.onnx",
+          "size": 344894533,
+          "md5": "d5c03bfeef1abbd9bede54a8f6e1eaad"
+        },
+        {
+          "url": "https://clip-as-service.s3.us-east-2.amazonaws.com/models-436c69702d61732d53657276696365/onnx/ViT-B-16/textual.onnx",
+          "path": "clip-vit-b16/textual.onnx",
+          "size": 254120156,
+          "md5": "6f0976629a446f95c0c8767658f12ebe"
+        }
+      ]
+    },
+    {
+      "id": "birefnet-lite",
+      "kind": "model",
+      "name": "BiRefNet Lite (fast background removal)",
+      "description": "Smaller BiRefNet: about 2x faster than General with slightly softer edges. Needs about 7.5 GB of free RAM on CPU. MIT license.",
+      "required": false,
+      "files": [
+        {
+          "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx",
+          "path": "birefnet-lite.onnx",
+          "size": 224005088,
+          "md5": "4fab47adc4ff364be1713e97b7e66334"
+        }
+      ]
+    },
+    {
+      "id": "clip-vit-l14",
+      "kind": "model",
+      "name": "CLIP ViT-L/14 (accurate car identification)",
+      "description": "Bigger identification model: noticeably better at telling car models apart, but slower and 1.7 GB. Used automatically once downloaded.",
+      "required": false,
+      "files": [
+        {
+          "url": "https://clip-as-service.s3.us-east-2.amazonaws.com/models-436c69702d61732d53657276696365/onnx/ViT-L-14/visual.onnx",
+          "path": "clip-vit-l14/visual.onnx",
+          "size": 1216111147,
+          "md5": "53f5b319d3dc5d42572adea884e31056"
+        },
+        {
+          "url": "https://clip-as-service.s3.us-east-2.amazonaws.com/models-436c69702d61732d53657276696365/onnx/ViT-L-14/textual.onnx",
+          "path": "clip-vit-l14/textual.onnx",
+          "size": 495009015,
+          "md5": "325380b31af4837c2e0d9aba2fad8e1b"
+        }
+      ]
+    },
+    {
+      "id": "gpu-acceleration",
+      "kind": "plugin",
+      "name": "GPU acceleration plugin",
+      "description": "Runs the AI models on the graphics card: 10-30x faster. Windows: DirectML (NVIDIA, AMD or Intel GPU). Linux: CUDA (NVIDIA). Restart the app after installing.",
+      "required": false,
+      "packages": {
+        "windows": "onnxruntime-directml",
+        "linux": "onnxruntime-gpu",
+        "darwin": ""
+      }
+    }
+  ]
+}

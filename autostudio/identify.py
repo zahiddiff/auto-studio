@@ -1,0 +1,202 @@
+"""Car make/model guess with CLIP zero-shot classification (ONNX).
+
+The guess is only a suggestion: CLIP is good at makes and distinctive models,
+weaker at telling generations or trims apart. The UI always shows a warning.
+"""
+from __future__ import annotations
+
+import hashlib
+import shutil
+import threading
+
+import numpy as np
+from PIL import Image
+
+from . import library
+from pathlib import Path
+
+from .config import ASSETS_DIR, CACHE_DIR, DATA_DIR
+from .clip_tokenizer import SimpleTokenizer
+
+LABELS_FILE = DATA_DIR / "car_labels.txt"
+TEMPLATES = ["a photo of a {}.", "a photo of a {}, a type of car.", "a photo of my {}.", "a {} parked in a showroom."]
+MAKE_TEMPLATES = ["a photo of a {}.", "a photo of a {} car.", "a {} vehicle, a car brand."]
+MEMORY_DIR = DATA_DIR / "car_memory"
+MEMORY_DIR.mkdir(parents=True, exist_ok=True)
+MEMORY_MATCH = 0.88  # image-image cosine similarity needed to trust a remembered car
+MEAN = np.array([0.48145466, 0.4578275, 0.40821073], np.float32)
+STD = np.array([0.26862954, 0.26130258, 0.27577711], np.float32)
+
+WARNING = ("Car names are guessed by AI and can be wrong (similar models, generations and trims are easily "
+           "confused). Always check the name before publishing.")
+
+_lock = threading.Lock()
+_state: dict = {}
+
+
+def labels() -> list[str]:
+    if not LABELS_FILE.exists():
+        shutil.copy(ASSETS_DIR / "car_labels.txt", LABELS_FILE)
+    out = []
+    for line in LABELS_FILE.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and line not in out:
+            out.append(line)
+    return out
+
+
+MULTI_WORD_MAKES = ("Land Rover", "Alfa Romeo", "Aston Martin", "Renault Samsung", "Mercedes-Benz", "Rolls-Royce")
+
+
+def make_of(name: str) -> str:
+    for mk in MULTI_WORD_MAKES:
+        if name.startswith(mk + " "):
+            return mk
+    return name.split(" ")[0]
+
+
+def model_id() -> str:
+    """Use the accurate ViT-L/14 when downloaded, else ViT-B/16."""
+    for mid in ("clip-vit-l14", "clip-vit-b16"):
+        if library.is_installed(library.get_item(mid)):
+            return mid
+    raise RuntimeError("The car identification model is not downloaded. Open the Download Library.")
+
+
+def _encode_texts(textual, tok, names: list[str], templates: list[str]) -> np.ndarray:
+    embs = []
+    for t in templates:
+        prompts = [t.format(n) for n in names]
+        parts = []
+        for i in range(0, len(prompts), 64):
+            ids, mask = tok(prompts[i:i + 64])
+            parts.append(textual.run(None, {"input_ids": ids, "attention_mask": mask})[0])
+        e = np.concatenate(parts).astype(np.float32)
+        embs.append(e / np.linalg.norm(e, axis=1, keepdims=True))
+    out = np.mean(embs, axis=0)
+    return out / np.linalg.norm(out, axis=1, keepdims=True)
+
+
+def _load():
+    from .segment import make_session
+    mid = model_id()
+    with _lock:
+        if _state.get("mid") == mid and _state.get("labels_mtime") == LABELS_FILE.stat().st_mtime:
+            return _state
+        visual = make_session(library.model_path(mid, f"{mid}/visual.onnx"))
+        names = labels()
+        makes = sorted({make_of(n) for n in names})
+        key = hashlib.md5(("\n".join(names) + "|" + "|".join(TEMPLATES + MAKE_TEMPLATES) + mid).encode()).hexdigest()
+        cache = CACHE_DIR / f"text_{key}.npz"
+        if cache.exists():
+            z = np.load(cache)
+            text_emb, make_emb = z["models"], z["makes"]
+        else:
+            textual = make_session(library.model_path(mid, f"{mid}/textual.onnx"))
+            tok = SimpleTokenizer()
+            text_emb = _encode_texts(textual, tok, names, TEMPLATES)
+            make_emb = _encode_texts(textual, tok, makes, MAKE_TEMPLATES)
+            np.savez(cache, models=text_emb, makes=make_emb)
+            del textual
+        _state.clear()
+        _state.update(mid=mid, visual=visual, names=names, text=text_emb, makes=makes, make_text=make_emb,
+                      labels_mtime=LABELS_FILE.stat().st_mtime)
+        return _state
+
+
+# ---------------------------------------------------------------- memory of confirmed names
+
+def _memory_file() -> Path:
+    return MEMORY_DIR / f"{model_id()}.npz"
+
+
+def remember(name: str, embeddings: list[np.ndarray]) -> None:
+    """Store embeddings of photos the user confirmed as `name` (few-shot learning)."""
+    name = name.strip()
+    if not name or not embeddings:
+        return
+    with _lock:
+        f = _memory_file()
+        names, embs = [], np.zeros((0, len(embeddings[0])), np.float32)
+        if f.exists():
+            z = np.load(f, allow_pickle=False)
+            names, embs = list(z["names"]), z["embs"]
+        new = np.stack(embeddings).astype(np.float32)
+        names += [name] * len(new)
+        embs = np.concatenate([embs, new])[-5000:]
+        names = names[-5000:]
+        np.savez(f, names=np.array(names), embs=embs)
+
+
+def forget_all() -> None:
+    for f in MEMORY_DIR.glob("*.npz"):
+        f.unlink()
+
+
+def _memory_matches(e: np.ndarray) -> list[dict]:
+    f = _memory_file()
+    if not f.exists():
+        return []
+    z = np.load(f, allow_pickle=False)
+    if not len(z["names"]):
+        return []
+    sims = z["embs"] @ e
+    best: dict[str, float] = {}
+    for n, sim in zip(z["names"].tolist(), sims.tolist()):
+        best[n] = max(best.get(n, -1.0), sim)
+    return [{"name": n, "similarity": round(v, 4)} for n, v in sorted(best.items(), key=lambda kv: -kv[1])[:3]]
+
+
+def _prep(cutout: Image.Image) -> np.ndarray:
+    """Car on a neutral grey square (no background clutter), CLIP-normalised."""
+    im = cutout.convert("RGBA")
+    side = int(max(im.size) * 1.05)
+    sq = Image.new("RGBA", (side, side), (200, 200, 200, 255))
+    sq.alpha_composite(im, ((side - im.width) // 2, (side - im.height) // 2))
+    x = np.asarray(sq.convert("RGB").resize((224, 224), Image.BICUBIC), np.float32) / 255.0
+    return ((x - MEAN) / STD).transpose(2, 0, 1)[None].astype(np.float32)
+
+
+def image_embedding(cutout: Image.Image) -> np.ndarray:
+    st = _load()
+    sess = st["visual"]
+    e = sess.run(None, {sess.get_inputs()[0].name: _prep(cutout)})[0][0].astype(np.float32)
+    return e / np.linalg.norm(e)
+
+
+def classify(embeddings: list[np.ndarray], top: int = 5) -> dict:
+    """Average one or more photo embeddings of the same car and rank the labels.
+
+    1. Photos the user already confirmed (memory) win when they are very similar.
+    2. Otherwise CLIP zero-shot: model score x make score (the make is easier to
+       recognise from badges and grille shapes, so it steers the model guess).
+    """
+    st = _load()
+    e = np.mean(embeddings, axis=0)
+    e /= np.linalg.norm(e)
+
+    def softmax(logits):
+        p = np.exp(logits - logits.max())
+        return p / p.sum()
+
+    p_make = softmax(100.0 * st["make_text"] @ e)
+    make_p = dict(zip(st["makes"], p_make.tolist()))
+    p_model = softmax(100.0 * st["text"] @ e)
+    combined = np.array([pm * make_p[make_of(n)] for n, pm in zip(st["names"], p_model)])
+    combined /= combined.sum()
+    order = np.argsort(-combined)[:top]
+    candidates = [{"name": st["names"][i], "score": round(float(combined[i]), 4), "source": "ai"} for i in order]
+
+    memory = _memory_matches(e)
+    if memory and memory[0]["similarity"] >= MEMORY_MATCH:
+        m = memory[0]
+        candidates = [{"name": m["name"], "score": round(min(0.99, (m["similarity"] - 0.5) * 2), 4),
+                       "source": "memory"}] + [c for c in candidates if c["name"] != m["name"]][:top - 1]
+    best_make = max(make_p, key=make_p.get)
+    return {
+        "model": st["mid"],
+        "candidates": candidates,
+        "make": best_make, "make_score": round(make_p[best_make], 4),
+        "memory": memory,
+        "warning": WARNING,
+    }
