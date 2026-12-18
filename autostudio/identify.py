@@ -208,6 +208,13 @@ PAINT_COLOURS = ["black", "dark grey", "grey", "silver", "white", "pearl white",
                  "red", "dark red", "orange", "yellow", "gold", "green", "dark green", "blue", "dark blue",
                  "light blue", "purple"]
 PAINT_TEMPLATES = ["a photo of a {} car.", "a {} car parked outside.", "a car with {} paint."]
+# typical paint of each colour name, for the clay model that guides AI Generate
+PAINT_RGB = {"black": (22, 23, 25), "dark grey": (60, 62, 66), "grey": (110, 113, 117), "silver": (178, 181, 185),
+             "white": (236, 237, 238), "pearl white": (232, 230, 224), "beige": (200, 185, 160),
+             "brown": (110, 75, 50), "dark brown": (65, 45, 35), "red": (190, 25, 30), "dark red": (120, 15, 25),
+             "orange": (225, 110, 25), "yellow": (235, 200, 30), "gold": (190, 160, 90), "green": (40, 140, 60),
+             "dark green": (25, 70, 40), "blue": (30, 80, 180), "dark blue": (20, 35, 90),
+             "light blue": (120, 170, 220), "purple": (100, 40, 130)}
 
 
 def paint_colour(embedding: np.ndarray) -> dict:
@@ -229,4 +236,19 @@ def paint_colour(embedding: np.ndarray) -> dict:
     p /= p.sum()
     i = int(p.argmax())
     return {"colour": PAINT_COLOURS[i], "score": float(p[i]),
-            "scores": {c: round(float(v), 3) for c, v in sorted(zip(PAINT_COLOURS, p), key=lambda x: -x[1])[:4]}}
+            "scores": {c: round(float(v), 3) for c, v in sorted(zip(PAINT_COLOURS, p), key=lambda x: -x[1])}}
+
+
+def colour_in_text(text: str) -> str:
+    """The paint colour named in a description such as "red 2021 Hyundai Tucson", or ''."""
+    import re
+    t = " " + re.sub(r"[^a-z]+", " ", (text or "").lower().replace("gray", "grey")) + " "
+    for c in sorted(PAINT_COLOURS, key=len, reverse=True):   # "dark red" before "red"
+        if f" {c} " in t:
+            return c
+    return ""
+
+
+def embedding_dim() -> int:
+    """Length of the embeddings the current identification model makes (512 for B/16, 768 for L/14)."""
+    return int(_load()["text"].shape[1])
