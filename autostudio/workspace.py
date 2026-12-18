@@ -422,12 +422,13 @@ def _plate_quad(marked: Image.Image, car_alpha: Image.Image):
 
 def car_description(it: dict, photo: Image.Image, mask: Image.Image, s: studio.StudioSettings) -> tuple[str, str, tuple]:
     """(description for the AI, body shape, paint colour) of a photo's car: what the user typed in
-    the editor, else its colour (read from the photo) and its name."""
+    the editor, else its colour (see paint_name) and its name."""
     from dataclasses import replace
     from . import clay, generate
     adj = it.get("adj") or {}
     look = studio.render(photo, mask, replace(s, logo_mode="none", watermark=False), studio.ItemAdjust())
-    colour = generate.paint_colour(look, look.info["car_alpha"])
+    pixel_colour = generate.paint_colour(look, look.info["car_alpha"])
+    colour = paint_name(it["id"], pixel_colour)
     a = np.asarray(look.info["car_alpha"]) > 230
     px = np.asarray(look, np.float32)[a]
     lum = px.mean(1)
@@ -435,6 +436,11 @@ def car_description(it: dict, photo: Image.Image, mask: Image.Image, s: studio.S
     rgb = tuple(int(v) for v in np.median(body_px, 0)) if len(body_px) else (170, 172, 176)
     name = (it.get("name") or "").strip()
     desc = (adj.get("desc") or "").strip()
+    # the clay model is painted in the colour the AI is told: the one typed in the editor, else the
+    # one read from the photo (its own median paint when the pixel reading agrees, it is more exact)
+    wanted = identify.colour_in_text(desc) or ("" if desc else colour)
+    if wanted and wanted != pixel_colour:
+        rgb = identify.PAINT_RGB.get(wanted, rgb)
     body = adj.get("body") or "auto"
     if body == "auto":
         body = clay.body_from_name(desc or name)
@@ -445,6 +451,20 @@ def car_description(it: dict, photo: Image.Image, mask: Image.Image, s: studio.S
             desc += f" {words}"
         desc = desc.strip()
     return desc, body, rgb
+
+
+def paint_name(item_id: str, pixel_colour: str) -> str:
+    """Paint colour for the AI. CLIP sees past reflections and shade (white cars read as silver,
+    shaded red as purple from the pixels alone); when it is unsure, the pixel reading wins if CLIP
+    finds it at least half as likely as its own pick. Pixels only when CLIP is not available."""
+    try:
+        c = identify.paint_colour(embedding(item_id))
+    except Exception as e:  # noqa: BLE001 - identification model missing or failing: keep the old way
+        print(f"[colour] CLIP colour skipped: {e}", flush=True)
+        return pixel_colour
+    if c["score"] >= 0.4 or not pixel_colour:
+        return c["colour"]
+    return pixel_colour if c["scores"].get(pixel_colour, 0.0) >= 0.5 * c["score"] else c["colour"]
 
 
 def _cut_only(item_id: str) -> None:
@@ -520,7 +540,10 @@ def batch_status() -> dict:
 def embedding(item_id: str) -> np.ndarray:
     f = EMB_DIR / f"{item_id}.npy"
     if f.exists():
-        return np.load(f)
+        e = np.load(f)
+        if e.shape[-1] == identify.embedding_dim():
+            return e
+        # made by the other identification model (e.g. before ViT-L/14 was downloaded): make it again
     it = get(item_id)
     photo = studio.load_photo(original_path(it))
     mask = _load_mask(it, photo, get_settings())
@@ -552,7 +575,7 @@ def rename(ids: list[str], name: str, remember: bool = True) -> None:
     for i in ids:
         update(i, name=name)
     if remember and name:
-        embs = [np.load(EMB_DIR / f"{i}.npy") for i in ids if (EMB_DIR / f"{i}.npy").exists()]
+        embs = [embedding(i) for i in ids if (EMB_DIR / f"{i}.npy").exists()]
         if embs:
             identify.remember(name, embs)
 
