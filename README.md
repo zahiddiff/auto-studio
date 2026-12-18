@@ -114,8 +114,10 @@ General on CPU (fine overnight).
 
 **Windows**
 1. Install Python 3.10+ from python.org and tick **"Add python.exe to PATH"**.
-2. Download this repository (Code → Download ZIP) and unzip it.
+2. Download this repository (Code → Download ZIP) and unzip it. Use a short folder such as `C:\AutoStudio`:
+   Windows cannot load the app from a very long folder path.
 3. Double-click **`install.bat`** (one time), then **`run.bat`**. The app opens in your browser.
+   If an installation was interrupted or stopped working, run `install.bat` again: it repairs itself.
 
 **macOS / Linux**
 ```bash
