@@ -42,17 +42,34 @@ def bundled(name: str) -> Path:
 
 
 def unpack() -> None:
-    """Put the app and its Python in HOME. The data folder (photos, models) and the AI libraries
-    the app installed into its Python later (PyTorch etc.) are kept."""
+    """Put the app and its Python in HOME. The data folder (photos, models) is kept.
+
+    An update with the same Python version replaces only the app's code: the Python folder holds
+    the libraries the app installed later (PyTorch, the graphics-card build of onnxruntime), and
+    unpacking the basic libraries over them would mix two builds of onnxruntime in one folder."""
     say(f"Setting up {APP_NAME} {VERSION} in {HOME} ...")
     HOME.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(HOME / "app", ignore_errors=True)   # old app files must not linger
     with zipfile.ZipFile(bundled("payload.zip")) as z:
-        z.extractall(HOME)
+        names = z.namelist()
+        dlls = [n for n in names if n.startswith("python/python3") and n.endswith(".dll")]
+        same_python = PY.exists() and all((HOME / n).exists() for n in dlls)
+        if same_python:
+            z.extractall(HOME, [n for n in names if not n.startswith("python/")])
+            if not basics_ok():   # this version needs a library the old Python lacks
+                z.extractall(HOME, [n for n in names if n.startswith("python/")])
+        else:
+            z.extractall(HOME)
     exe = Path(sys.executable)
     if getattr(sys, "frozen", False) and exe.resolve() != (HOME / "AutoStudio.exe").resolve():
         shutil.copy2(exe, HOME / "AutoStudio.exe")
     (HOME / "version.txt").write_text(VERSION, encoding="utf-8")
+
+
+def basics_ok() -> bool:
+    r = subprocess.run([str(PY), "-c", "import fastapi, uvicorn, multipart, PIL.Image, numpy, regex"],
+                       capture_output=True)
+    return r.returncode == 0
 
 
 def libraries_ok() -> bool:
@@ -105,20 +122,23 @@ def main() -> None:
     os.system("")   # let the console show colours from the app
     if os.environ.get("PROCESSOR_ARCHITECTURE", "").upper() == "ARM64":
         say("Note: this is a Windows on ARM PC; the AI features need an x64 PC with an NVIDIA card.")
+    new_install = not PY.exists()
     first = not (HOME / "version.txt").exists() or (HOME / "version.txt").read_text(encoding="utf-8") != VERSION
-    if first or not PY.exists():
+    if first or new_install:
         unpack()
         if "AUTOSTUDIO_HOME" not in os.environ:   # a test or portable copy gets no shortcuts
             shortcuts()
     if not libraries_ok():
         install_vc_redist()
-    if first:
+    if new_install:
         free = shutil.disk_usage(HOME).free / 2**30
         if free < 20:
             say(f"Note: only {free:.0f} GB is free on this drive. The AI models and libraries need about 20 GB:")
             say("      free up space (Recycle Bin, old downloads) before 'Download everything'.")
         say(f"Done. Next time, start {APP_NAME} from the shortcut on the desktop.")
         say("In the app, open Download Library and click 'Download everything' to get the AI models.")
+    elif first:
+        say(f"Updated to {APP_NAME} {VERSION}. Your photos, models and AI libraries are kept.")
     env = dict(os.environ, AUTOSTUDIO_DATA=str(HOME / "data"))
     args = [str(PY), "-X", "faulthandler", "-m", "autostudio", *sys.argv[1:]]
     rc = subprocess.run(args, cwd=HOME, env=env).returncode
