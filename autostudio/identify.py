@@ -77,6 +77,13 @@ def _encode_texts(textual, tok, names: list[str], templates: list[str]) -> np.nd
     return out / np.linalg.norm(out, axis=1, keepdims=True)
 
 
+def unload() -> None:
+    """Forget the loaded identification model; it is loaded again (on the CPU, after a graphics-card
+    failure) when needed."""
+    with _lock:
+        _state.clear()
+
+
 def _load():
     from .segment import make_session
     mid = model_id()

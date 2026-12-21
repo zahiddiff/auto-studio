@@ -43,12 +43,15 @@ def total_ram_gb() -> float:
         return 8.0
 
 
+_gpu_failed = False   # a model failed on the graphics card: the rest of this session runs on the CPU
+
+
 def make_session(path, low_memory: bool = False):
     import onnxruntime as ort
     opts = ort.SessionOptions()
     if low_memory:
         opts.enable_cpu_mem_arena = False  # ~1 GB less peak RAM, a little slower
-    providers = library.gpu_providers() + ["CPUExecutionProvider"]
+    providers = ([] if _gpu_failed else library.gpu_providers()) + ["CPUExecutionProvider"]
     return ort.InferenceSession(str(path), sess_options=opts, providers=providers)
 
 
@@ -72,8 +75,14 @@ def unload() -> None:
 
 
 def auto_model() -> str:
-    """Best model this PC can run: BiRefNet with a GPU or 16 GB RAM, else ISNet."""
-    strong = bool(library.gpu_providers()) or total_ram_gb() >= 15
+    """Best model this PC can run: BiRefNet with a GPU or 16 GB RAM, else ISNet. With DirectML
+    (the Windows graphics-card plugin) BiRefNet needs more than 8 GB of graphics memory: on smaller
+    or unknown cards ISNet, as running out of memory there can leave the card unusable."""
+    gpu = library.gpu_providers()
+    if gpu:
+        strong = not ("DmlExecutionProvider" in gpu and library.gpu_memory_gb() < 10)
+    else:
+        strong = total_ram_gb() >= 15
     order = ["birefnet-general", "birefnet-lite", "isnet-general"] if strong else ["isnet-general", "birefnet-lite"]
     for mid in order:
         if library.is_installed(library.get_item(mid)):
@@ -143,9 +152,14 @@ def cutout_mask(img: Image.Image, model_id: str = "birefnet-general") -> Image.I
         # resources"): use the smaller ISNet for the rest of this session
         if mid == "isnet-general" or not library.is_installed(library.get_item("isnet-general")):
             raise
-        print(f"[cut-out] {mid} failed ({str(e).splitlines()[0][:120]}); using ISNet instead", flush=True)
+        print(f"[cut-out] {mid} failed ({str(e).splitlines()[0][:120]}); using ISNet instead, "
+              "and the CPU for the rest of this session", flush=True)
+        global _gpu_failed
         _too_big.add(mid)
+        _gpu_failed = True   # after running out of memory, more work on the card can crash the app
         unload()
+        from . import identify
+        identify.unload()
         return cutout_mask(img, "isnet-general")
     pred = 1.0 / (1.0 + np.exp(-out)) if cfg["sigmoid"] else out
     lo, hi = float(pred.min()), float(pred.max())
