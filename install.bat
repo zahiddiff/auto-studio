@@ -44,6 +44,22 @@ if errorlevel 1 (
   echo If it is a connection problem, check your internet and run this file again.
   goto :failed
 )
+
+REM --- the cut-out library (onnxruntime) needs an up-to-date Microsoft Visual C++ Redistributable;
+REM     with an old one Windows stops it with "access violation" as soon as it loads
+call :ort_ok || call :vc_redist
+if errorlevel 2 (
+  echo.
+  echo Restart the PC to finish installing the Microsoft Visual C++ files, then run this file again.
+  goto :failed
+)
+if errorlevel 1 (
+  echo.
+  echo The cut-out library still cannot start. Install the Microsoft Visual C++ Redistributable
+  echo by hand from https://aka.ms/vs/17/release/vc_redist.x64.exe, restart the PC,
+  echo then run this file again.
+  goto :failed
+)
 echo.
 echo Done! Start the app with run.bat
 pause
@@ -57,6 +73,33 @@ exit /b 1
 %* -c "import sys, sysconfig, venv, ensurepip; sys.exit(sys.version_info < (3, 10) or not sysconfig.get_platform().startswith('win'))" >nul 2>nul
 if not errorlevel 1 set PY=%*
 exit /b 0
+
+:ort_ok
+"%VPY%" -c "import onnxruntime" >nul 2>nul
+exit /b %errorlevel%
+
+:vc_redist
+set "ARCH=x64"
+if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "ARCH=arm64"
+set "VCR=%TEMP%\vc_redist.%ARCH%.exe"
+echo.
+echo The cut-out library cannot start: this PC needs the latest Microsoft Visual C++ Redistributable.
+echo Downloading it from Microsoft...
+del "%VCR%" >nul 2>nul
+curl.exe -L -s -f -o "%VCR%" "https://aka.ms/vs/17/release/vc_redist.%ARCH%.exe" >nul 2>nul
+if not exist "%VCR%" powershell -NoProfile -Command "Invoke-WebRequest -UseBasicParsing 'https://aka.ms/vs/17/release/vc_redist.%ARCH%.exe' -OutFile '%VCR%'" >nul 2>nul
+REM (a page instead of the installer, e.g. from a captive Wi-Fi login, is not run)
+if exist "%VCR%" for %%A in ("%VCR%") do if %%~zA LSS 1000000 del "%VCR%"
+if not exist "%VCR%" exit /b 1
+echo Installing it. Click Yes if Windows asks for permission.
+"%VCR%" /install /passive /norestart
+set "RC=%errorlevel%"
+del "%VCR%" >nul 2>nul
+call :ort_ok && exit /b 0
+REM 3010 and 1641: installed, Windows needs a restart before it is used
+if "%RC%"=="3010" exit /b 2
+if "%RC%"=="1641" exit /b 2
+exit /b 1
 
 :pip_ok
 if not exist "%VPY%" exit /b 1
