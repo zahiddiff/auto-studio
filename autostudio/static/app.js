@@ -124,6 +124,7 @@ async function pollLibrary() {
   $("#lib-summary").textContent = lib.ready
     ? "✓ Everything required is installed. Optional upgrades below improve quality and speed."
     : `${need.length} required item(s) left to download (${fmtBytes(needBytes)}).`;
+  if (lib.disk_free != null) $("#lib-summary").textContent += ` ${fmtBytes(lib.disk_free)} free on this drive.`;
   $("#btn-continue").disabled = !lib.ready;
   $("#btn-dl-required").disabled = lib.ready || need.every(i => i.status === "working");
   const rec = lib.items.filter(i => (lib.recommended || []).includes(i.id) && i.status !== "installed");
@@ -132,6 +133,7 @@ async function pollLibrary() {
   const allBtn = $("#btn-dl-all");
   allBtn.disabled = !rec.length || rec.every(i => i.status === "working");
   allBtn.textContent = rec.length ? `Download everything (best quality, about ${fmtBytes(recBytes)})` : "✓ Everything downloaded";
+  if (rec.length && lib.disk_free != null && recBytes > lib.disk_free) allBtn.textContent += " · not enough free disk space";
   $$("#tabs button").forEach(b => (b.disabled = !lib.ready && b.dataset.view !== "library"));
   const busy = lib.items.some(i => i.status === "working");
   clearTimeout(pollLibrary._t);
