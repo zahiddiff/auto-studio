@@ -1,6 +1,7 @@
 """Photo workspace: the list of imported photos and a background job queue."""
 from __future__ import annotations
 
+import json
 import os
 import queue
 import shutil
@@ -21,6 +22,7 @@ from .config import (DATA_DIR, EXPORTS_DIR, MASKS_DIR, ORIGINALS_DIR, OUTPUTS_DI
 
 DB_FILE = WORKSPACE_DIR / "items.json"
 SETTINGS_FILE = DATA_DIR / "settings.json"
+BUSY_FILE = WORKSPACE_DIR / "busy.json"   # the photos being worked on; left behind if the app crashes
 EMB_DIR = WORKSPACE_DIR / "embeddings"
 EMB_DIR.mkdir(parents=True, exist_ok=True)
 RELIT_DIR = WORKSPACE_DIR / "relit"
@@ -607,6 +609,7 @@ def _worker() -> None:
         _current.clear()
         _current.update(kind=kind, item=item_id, started=time.time())
         try:
+            BUSY_FILE.write_text(json.dumps((extra or {}).get("ids") or [item_id]), encoding="utf-8")
             if kind in ("process", "render"):
                 if item_id in _items:
                     _render(item_id)
@@ -627,11 +630,25 @@ def _worker() -> None:
                     else:
                         update(i, status="error", error=str(e))
         finally:
+            BUSY_FILE.unlink(missing_ok=True)
             _current.clear()
             _jobs.task_done()
 
 
 def start_worker() -> None:
+    # the photo the app was working on when it crashed last time is not tried again by itself
+    # (it would crash it again at every start); the user can retry it
+    crashed = []
+    if BUSY_FILE.exists():
+        try:
+            crashed = [i for i in json.loads(BUSY_FILE.read_text(encoding="utf-8")) if i in _items]
+        except Exception:  # noqa: BLE001
+            pass
+        BUSY_FILE.unlink(missing_ok=True)
+    for i in crashed:
+        print(f"[start] Auto Studio closed while working on {get(i).get('source_name', i)}: not resumed", flush=True)
+        update(i, status="error", error="Auto Studio closed while working on this photo. Try again; if it "
+               "closes again, choose ISNet as the cut-out model in Studio settings.")
     # resume anything that was unfinished when the app was closed
     with _lock:
         pending = [i["id"] for i in _items.values() if i["status"] in ("queued", "cutting", "completing", "generating", "relighting", "rendering")]
