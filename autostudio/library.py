@@ -190,6 +190,27 @@ def nvidia_gpu() -> str:
         return ""
 
 
+def gpu_memory_gb() -> float:
+    """Memory of the NVIDIA graphics card in GB, or 0 if unknown (no NVIDIA card or no nvidia-smi)."""
+    global _vram
+    if _vram is None:
+        import shutil
+        _vram = 0.0
+        exe = shutil.which("nvidia-smi")
+        if exe:
+            try:
+                out = subprocess.run([exe, "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+                                     capture_output=True, text=True, timeout=10)
+                if out.returncode == 0 and out.stdout.strip():
+                    _vram = float(out.stdout.strip().splitlines()[0]) / 1024
+            except Exception:  # noqa: BLE001
+                pass
+    return _vram
+
+
+_vram: float | None = None
+
+
 def _torch_index() -> str | None:
     """Pick the PyTorch build: CUDA for NVIDIA cards, CPU otherwise (Mac: default build with Metal)."""
     if _os_key() == "darwin":
