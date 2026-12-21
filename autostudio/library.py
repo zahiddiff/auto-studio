@@ -305,10 +305,12 @@ def _install_plugin(item: dict) -> None:
     if not pkg:
         raise RuntimeError("This plugin is not available on this operating system.")
     _set(item["id"], stage="installing " + pkg)
-    # onnxruntime and its GPU builds share one module name: swap them.
-    _pip(["uninstall", "-y", "onnxruntime"], item["id"])
+    # onnxruntime and its GPU builds share one module folder: remove every build first (a half-
+    # overwritten folder would otherwise look installed to pip), then install the wanted one.
+    _pip(["uninstall", "-y", "onnxruntime", "onnxruntime-directml", "onnxruntime-gpu"], item["id"])
     try:
-        _pip(["install", "--upgrade", pkg], item["id"])
+        _pip(["install", "--upgrade", "--force-reinstall", "--no-deps", pkg], item["id"])
+        _pip(["install", pkg], item["id"])   # its dependencies, if any are missing
     except Exception:
         _pip(["install", "onnxruntime"], item["id"])  # put the CPU build back
         raise
