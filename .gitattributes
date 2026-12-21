@@ -1,0 +1,3 @@
+# Windows batch files must keep CRLF line endings, also in the ZIP download from GitHub
+*.bat -text
+*.sh text eol=lf
