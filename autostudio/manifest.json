@@ -214,6 +214,32 @@
           "sha256": "9ed3a7f834aca0d2b26f9c7f186b3ee29465de1d13e152459e8c9cbb25a0c0bc"
         }
       ]
+    },
+    {
+      "id": "ip-adapter",
+      "kind": "model",
+      "name": "AI Generate: copy the real car (IP-Adapter)",
+      "description": "For 'New AI car': the AI also looks at your car, cut out of its photo, instead of drawing it only from its name and colour. Paint colour, lights, grille and body lines come out much closer to the real car; small details still differ. Needs the AI Generate model. About 30-40 s per photo with an 8 GB NVIDIA card. IP-Adapter Plus for SD 1.5 with its CLIP ViT-H image encoder (Apache 2.0).",
+      "required": false,
+      "files": [
+        {
+          "url": "https://huggingface.co/h94/IP-Adapter/resolve/main/models/ip-adapter-plus_sd15.safetensors",
+          "path": "ip-adapter/ip-adapter-plus_sd15.safetensors",
+          "size": 98183288,
+          "sha256": "a1c250be40455cc61a43da1201ec3f1edaea71214865fb47f57927e06cbe4996"
+        },
+        {
+          "url": "https://huggingface.co/h94/IP-Adapter/resolve/main/models/image_encoder/config.json",
+          "path": "ip-adapter/image_encoder/config.json",
+          "size": 560
+        },
+        {
+          "url": "https://huggingface.co/h94/IP-Adapter/resolve/main/models/image_encoder/model.safetensors",
+          "path": "ip-adapter/image_encoder/model.safetensors",
+          "size": 2528373448,
+          "sha256": "6ca9667da1ca9e0b0f75e46bb030f7e011f44f86cbfb8d5a36590fcd7507b030"
+        }
+      ]
     }
   ]
 }

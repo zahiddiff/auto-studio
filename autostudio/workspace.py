@@ -341,7 +341,9 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
     clean = replace(s, logo_mode="none", watermark=False)
     new_car = s.gen_scene == "new"
     prompt = s.gen_prompt
+    reference = None
     if new_car:
+        reference = _reference(photo, mask, clean, adj)   # the real car, for the AI to look at
         # a new picture of the same model and colour at the Encar angle: the AI paints over a
         # clay model of the right body shape, placed like every other car
         desc, body, rgb = car_description(it, photo, mask, s)
@@ -366,7 +368,8 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
             final = studio.draw_plate_quad(final, quad, s)
     v = _variant(it)
     h = hashlib.sha1(layout.resize((200, 120)).tobytes())
-    h.update(f"{generate.METHOD}|{s.ai_quality}|{prompt}|{s.gen_scene}|{v}".encode())
+    ref = f"|ref{generate.IPA_SCALE}" if reference is not None and generate.uses_reference() else ""
+    h.update(f"{generate.METHOD}|{s.ai_quality}|{prompt}|{s.gen_scene}|{v}{ref}".encode())
     key = h.hexdigest()
     f = GENERATED_DIR / f"{it['id']}.png"
     if f.exists() and it.get("gen_key") == key:
@@ -381,6 +384,7 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
                                 strength=generate.NEW_STRENGTH if new_car else 0.75 if ai_room else 0.6,
                                 control=generate.NEW_CONTROL if new_car else 0.8, guide=guide,
                                 loose_outline=layout.info["car_alpha"] if new_car else None,
+                                reference=reference,
                                 progress=lambda x: update(it["id"], progress=round(x, 2)))
         if new_car:
             try:   # no roof aerial: paint out anything thin the AI put above the roof
@@ -400,6 +404,23 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
     update(it["id"], ai_generated=True, ai_new=new_car, status="rendering")
     return generate.finish(gen, layout, final, layout.info["car_alpha"], colour=0.0 if new_car else 0.85,
                            scene=_finish_scene(s))
+
+
+def _reference(photo: Image.Image, mask: Image.Image, clean: studio.StudioSettings,
+               adj: studio.ItemAdjust) -> Image.Image:
+    """The real car standing in the studio, cropped around it: what "New AI car" shows the AI.
+    In the studio, not on a plain background, as the AI copies the background too."""
+    from dataclasses import replace
+    look = studio.render(photo, mask, clean, replace(adj, plates=[]))
+    box = look.info["car_alpha"].getbbox()
+    if not box:
+        return look
+    x0, y0, x1, y1 = box
+    m = 0.06 * (x1 - x0)
+    half = (x1 - x0) / 2 + m              # a square around the car, as far as the picture goes
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    return look.crop((int(max(0, cx - half)), int(max(0, cy - half)),
+                      int(min(look.width, cx + half)), int(min(look.height, cy + half))))
 
 
 def _finish_scene(s) -> str:

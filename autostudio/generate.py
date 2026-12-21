@@ -22,6 +22,13 @@ from .relight import BASE_DIR, device_name
 
 ITEM_ID = "controlnet-canny"
 CN_DIR = "controlnet-canny"
+# IP-Adapter Plus: shows the AI the real car (cut out of the photo) as well as telling it in words,
+# so "New AI car" keeps the car's paint, lights, grille and body lines rather than guessing them from
+# its name (Stable Diffusion 1.5 has seen few recent models)
+IPA_ITEM = "ip-adapter"
+IPA_DIR = "ip-adapter"
+IPA_WEIGHTS = "ip-adapter-plus_sd15.safetensors"
+IPA_SCALE = 0.6      # how much the AI follows the photo (0 = words only)
 METHOD = "g4"   # bump when the method changes: cached pictures are then redone
 
 PROMPT = ("professional automotive studio photograph of a car standing in the middle of a large round turntable "
@@ -82,12 +89,72 @@ def _load():
             safety_checker=None, feature_extractor=None, requires_safety_checker=False)
         pipe = pipe.to(dev)
         pipe.set_progress_bar_config(disable=True)
-        try:
-            pipe.enable_attention_slicing()
-        except Exception:
-            pass
+        if library.is_installed(library.get_item(IPA_ITEM)):
+            try:
+                pipe.load_ip_adapter(str(library.MODELS_DIR / IPA_DIR), subfolder="", weight_name=IPA_WEIGHTS,
+                                     image_encoder_folder=None)
+                _pipes["ipa"] = True
+            except Exception as e:  # noqa: BLE001 - words only, as before
+                print(f"[generate] IP-Adapter not loaded: {e}", flush=True)
+        if not _pipes.get("ipa"):
+            # (not with IP-Adapter: slicing replaces its attention layers; PyTorch 2's own
+            # attention already keeps memory low)
+            try:
+                pipe.enable_attention_slicing()
+            except Exception:
+                pass
         _pipes["pipe"] = pipe
         return _pipes
+
+
+def _encoder():
+    """The IP-Adapter's image encoder (CLIP ViT-H). It runs once per photo, so it stays on the CPU
+    and leaves the graphics card's memory to the drawing."""
+    if "encoder" not in _pipes:
+        import torch
+        from transformers import CLIPVisionModelWithProjection
+        _pipes["encoder"] = CLIPVisionModelWithProjection.from_pretrained(
+            library.MODELS_DIR / IPA_DIR / "image_encoder", torch_dtype=torch.float32).eval()
+    return _pipes["encoder"]
+
+
+def _reference_embeds(pipe, ref: Image.Image | None):
+    """IP-Adapter input for the pipeline: [negative, positive] embeddings of the reference car, or of
+    nothing (scale 0) when there is no reference picture."""
+    import torch
+    from diffusers.models.embeddings import ImageProjection
+    plus = not isinstance(pipe.unet.encoder_hid_proj.image_projection_layers[0], ImageProjection)
+    enc = _encoder()
+    side = enc.config.image_size
+    if ref is None:
+        ref = Image.new("RGB", (side, side), (128, 128, 128))
+    # the whole car, made square by repeating the picture's edges (wall above, floor below); the
+    # usual centre crop would cut off the car's ends
+    if ref.mode == "RGBA":
+        bg = Image.new("RGB", ref.size, (128, 128, 128))
+        bg.paste(ref, (0, 0), ref)
+        ref = bg
+    a = np.asarray(ref.convert("RGB"))
+    h, w = a.shape[:2]
+    n = max(h, w)
+    a = np.pad(a, (((n - h) // 2, n - h - (n - h) // 2), ((n - w) // 2, n - w - (n - w) // 2), (0, 0)), mode="edge")
+    x = np.asarray(Image.fromarray(a).resize((side, side), Image.BICUBIC), np.float32) / 255.0
+    mean, std = np.array([0.48145466, 0.4578275, 0.40821073]), np.array([0.26862954, 0.26130258, 0.27577711])
+    x = torch.from_numpy(((x - mean) / std).transpose(2, 0, 1)[None].astype(np.float32))
+    with torch.no_grad():
+        if plus:
+            pos = enc(x, output_hidden_states=True).hidden_states[-2]
+            neg = enc(torch.zeros_like(x), output_hidden_states=True).hidden_states[-2]
+        else:
+            pos = enc(x).image_embeds
+            neg = torch.zeros_like(pos)
+    dtype = pipe.unet.dtype
+    return [torch.cat([neg, pos])[:, None].to(pipe.device, dtype)]
+
+
+def uses_reference() -> bool:
+    """Whether pictures are drawn with the photo as reference (IP-Adapter downloaded)."""
+    return library.is_installed(library.get_item(IPA_ITEM))
 
 
 def unload() -> None:
@@ -148,15 +215,23 @@ def _size(W: int, H: int, long_side: int) -> tuple[int, int]:
 
 def generate(layout: Image.Image, prompt: str = "", strength: float = 0.7, control: float = 0.8,
              quality: str = "normal", seed: int = 2024, progress=None,
-             guide: Image.Image | None = None, loose_outline: Image.Image | None = None) -> Image.Image:
+             guide: Image.Image | None = None, loose_outline: Image.Image | None = None,
+             reference: Image.Image | None = None, reference_scale: float = IPA_SCALE) -> Image.Image:
     """Paint a new studio photograph from the layout picture (car placed in the empty studio).
     guide: extra lines the AI must keep (white on black, e.g. the turntable's outline).
     loose_outline: the car's mask, when the car in the layout is only a rough pose model (the clay
     model of "New AI car"): its outline is not forced, except low down where the wheels stand, so the AI
     draws the real car's own shape. A forced box outline is what leaves dark slabs and panels where a
-    real car is rounder or smaller than the model."""
+    real car is rounder or smaller than the model.
+    reference: the real car cut out of its photo (RGBA), shown to the AI through IP-Adapter when that
+    model is downloaded, so it draws this car's paint and details."""
     import torch
-    pipe = _load()["pipe"]
+    pipes = _load()
+    pipe = pipes["pipe"]
+    extra = {}
+    if pipes.get("ipa"):
+        pipe.set_ip_adapter_scale(reference_scale if reference is not None else 0.0)
+        extra["ip_adapter_image_embeds"] = _reference_embeds(pipe, reference)
     W, H = layout.size
     passes = [(768, strength, 28)]
     if quality != "draft":
@@ -198,7 +273,7 @@ def generate(layout: Image.Image, prompt: str = "", strength: float = 0.7, contr
         cur = pipe(prompt=prompt or PROMPT, negative_prompt=NEG_PROMPT, image=init, control_image=edge,
                    strength=st, num_inference_steps=steps, guidance_scale=6.0,
                    controlnet_conditioning_scale=control, generator=gen,
-                   callback_on_step_end=cb).images[0]
+                   callback_on_step_end=cb, **extra).images[0]
     return cur.resize((W, H), Image.LANCZOS)
 
 
