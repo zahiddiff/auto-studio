@@ -6,9 +6,11 @@ the app's own Python environment).
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import platform
+import shutil
 import subprocess
 import sys
 import threading
@@ -20,6 +22,10 @@ from .config import MODELS_DIR, PACKAGE_DIR
 
 MANIFEST = json.loads((PACKAGE_DIR / "manifest.json").read_text(encoding="utf-8"))
 CHUNK = 1024 * 1024
+
+# Disk space a plugin takes once installed, plus pip's temporary files while installing.
+PLUGIN_DISK = {"ai-lighting": 6 * 2**30, "gpu-acceleration": 600 * 2**20}
+SPACE_MARGIN = 2**30   # keep 1 GB free so Windows and the app can still work
 
 _lock = threading.Lock()
 _state: dict[str, dict] = {}  # id -> {"status","done","total","speed","error","log"}
@@ -54,6 +60,23 @@ def gpu_providers() -> list[str]:
     except Exception:
         return []
     return [p for p in ("CUDAExecutionProvider", "DmlExecutionProvider", "CoreMLExecutionProvider") if p in avail]
+
+
+def onnx_providers() -> list[str]:
+    """Graphics-card providers for the small models (cut-out, car identification and colour).
+
+    On an NVIDIA card with less than 12 GB, DirectML is left out once the AI engine (PyTorch on
+    CUDA) is installed: the AI engine takes most of the card, and DirectML then crashes the whole
+    app ("access violation") instead of reporting that it ran out of memory. The small models take
+    1-2 seconds on the CPU, next to about 40 seconds for an AI picture."""
+    gpu = gpu_providers()
+    if "DmlExecutionProvider" in gpu and ai_engine_shares_card():
+        gpu = [p for p in gpu if p != "DmlExecutionProvider"]
+    return gpu
+
+
+def ai_engine_shares_card() -> bool:
+    return bool(nvidia_gpu()) and gpu_memory_gb() < 12 and is_installed(get_item("ai-lighting"))
 
 
 def is_installed(item: dict) -> bool:
@@ -97,7 +120,8 @@ def status() -> dict:
             entry["restart_needed"] = st.get("restart_needed", False)
         out.append(entry)
     ready = all(e["status"] == "installed" for e in out if e["required"])
-    return {"items": out, "ready": ready, "gpu": gpu_providers(), "recommended": recommended_ids()}
+    return {"items": out, "ready": ready, "gpu": gpu_providers(), "recommended": recommended_ids(),
+            "disk_free": free_bytes()}
 
 
 def _set(item_id: str, **kw) -> None:
@@ -111,6 +135,38 @@ def _hash(path: Path, algo: str) -> str:
         for chunk in iter(lambda: f.read(CHUNK * 4), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def free_bytes() -> int:
+    """Free space on the drive that holds the models (and, normally, the app's Python)."""
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    return shutil.disk_usage(MODELS_DIR).free
+
+
+def need_bytes(item: dict) -> int:
+    """Disk space installing this item still takes (a resumed download only needs the rest)."""
+    if item["kind"] == "plugin":
+        return PLUGIN_DISK.get(item["id"], 600 * 2**20)
+    need = 0
+    for f in item.get("files", []):
+        dest = MODELS_DIR / f["path"]
+        if dest.exists() and dest.stat().st_size == f["size"]:
+            continue
+        part = dest.with_name(dest.name + ".part")
+        have = part.stat().st_size if part.exists() else 0
+        need += f["size"] - (have if have <= f["size"] else 0)
+    return need
+
+
+def _gb(n: int) -> str:
+    return f"{n / 2**30:.1f} GB"
+
+
+def space_error(need: int, free: int, what: str = "This download") -> str:
+    drive = MODELS_DIR.anchor or str(MODELS_DIR)
+    return (f"Not enough free disk space on {drive.rstrip(chr(92))}. {what} needs about {_gb(need + SPACE_MARGIN)}, but only "
+            f"{_gb(free)} is free. Free up space (empty the Recycle Bin, delete old downloads or videos), "
+            "then press Download again.")
 
 
 def _download_file(item_id: str, f: dict, done_before: int, total: int) -> None:
@@ -173,11 +229,23 @@ def _pip(args: list[str], item_id: str) -> None:
     log = (_state.get(item_id, {}).get("log", "") + f"$ pip {' '.join(args)}\n" + proc.stdout[-2000:] + proc.stderr[-2000:])
     _set(item_id, log=log)
     if proc.returncode != 0:
+        if "No space left on device" in proc.stdout + proc.stderr or "[Errno 28]" in proc.stdout + proc.stderr:
+            raise OSError(errno.ENOSPC, "No space left on device")
         raise RuntimeError(f"pip {' '.join(args)} failed (see log)")
 
 
 def nvidia_gpu() -> str:
     """Name of the NVIDIA graphics card, or '' if none (uses nvidia-smi, installed with the driver)."""
+    global _nvidia
+    if _nvidia is None:
+        _nvidia = _nvidia_name()
+    return _nvidia
+
+
+_nvidia: str | None = None
+
+
+def _nvidia_name() -> str:
     import shutil
     exe = shutil.which("nvidia-smi")
     if not exe:
@@ -251,13 +319,21 @@ def _worker(item_id: str) -> None:
     item = get_item(item_id)
     try:
         _set(item_id, status="working", error=None, done=0, total=sum(f["size"] for f in item.get("files", [])))
+        need, free = need_bytes(item), free_bytes()
+        if need and free < need + SPACE_MARGIN:
+            raise OSError(errno.ENOSPC, space_error(need, free))
         if item["kind"] == "model":
             _install_model(item)
         else:
             _install_plugin(item)
         _set(item_id, status="done", stage="")
     except Exception as e:  # surfaced in the UI
-        _set(item_id, status="error", error=str(e), stage="")
+        msg = str(e)
+        if isinstance(e, OSError) and e.errno == errno.ENOSPC and "Not enough free disk space" not in msg:
+            msg = space_error(need_bytes(item), free_bytes())
+        elif isinstance(e, OSError) and e.errno == errno.ENOSPC:
+            msg = e.strerror or msg
+        _set(item_id, status="error", error=msg, stage="")
 
 
 def start(item_id: str) -> None:
@@ -292,6 +368,14 @@ def recommended_ids() -> list[str]:
 
 
 def start_recommended() -> None:
+    pending = [get_item(i) for i in recommended_ids() if not is_installed(get_item(i))]
+    need, free = sum(need_bytes(it) for it in pending), free_bytes()
+    if free < need + SPACE_MARGIN:   # say so before anything is downloaded, not when the disk is full
+        msg = space_error(need, free, "Download everything")
+        for it in pending:
+            _set(it["id"], status="error", error=msg, stage="")
+        return
+
     def run_all():
         for iid in recommended_ids():
             it = get_item(iid)

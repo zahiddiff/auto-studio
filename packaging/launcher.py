@@ -113,6 +113,10 @@ def main() -> None:
     if not libraries_ok():
         install_vc_redist()
     if first:
+        free = shutil.disk_usage(HOME).free / 2**30
+        if free < 20:
+            say(f"Note: only {free:.0f} GB is free on this drive. The AI models and libraries need about 20 GB:")
+            say("      free up space (Recycle Bin, old downloads) before 'Download everything'.")
         say(f"Done. Next time, start {APP_NAME} from the shortcut on the desktop.")
         say("In the app, open Download Library and click 'Download everything' to get the AI models.")
     env = dict(os.environ, AUTOSTUDIO_DATA=str(HOME / "data"))

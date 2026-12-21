@@ -51,7 +51,7 @@ def make_session(path, low_memory: bool = False):
     opts = ort.SessionOptions()
     if low_memory:
         opts.enable_cpu_mem_arena = False  # ~1 GB less peak RAM, a little slower
-    providers = ([] if _gpu_failed else library.gpu_providers()) + ["CPUExecutionProvider"]
+    providers = ([] if _gpu_failed else library.onnx_providers()) + ["CPUExecutionProvider"]
     return ort.InferenceSession(str(path), sess_options=opts, providers=providers)
 
 
@@ -64,7 +64,7 @@ def _session(model_id: str):
             _sessions.clear()  # keep only one big model in memory
             gc.collect()
             _sessions[model_id] = make_session(library.model_path(model_id),
-                                               low_memory=model_id.startswith("birefnet") and not library.gpu_providers())
+                                               low_memory=model_id.startswith("birefnet") and not library.onnx_providers())
         return _sessions[model_id]
 
 
