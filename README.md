@@ -142,7 +142,8 @@ dealership) and **Auto_Studio_How_It_Was_Made.pdf** (how the app works and how i
 1. **Studio settings:** pick a studio design, type your dealership name and choose a logo design (or upload a
    logo), pick a watermark design (or turn it off) and set the plate-badge colour. In the live preview, drag the
    logo, watermark, wall line and turntable where you want them.
-2. **Photos:** add photos or import a folder, then press **Generate all**.
+2. **Photos:** add photos or import a folder. With *New AI car*, a list shows a suggested name for every car: keep
+   it or type your own, then press **Draw**. Otherwise the pictures are made right away.
 3. Select photos of one car → **Identify as one car** → check the suggestion → **Rename…**
 4. Click a photo to fine-tune size, position, brightness and straightness, mirror it, draw a plate cover, or
    download it.

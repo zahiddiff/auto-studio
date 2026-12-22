@@ -7,9 +7,12 @@ shape changes), every picture has the same angle, size and place on the turntabl
 from __future__ import annotations
 
 import math
+import re
 
 import numpy as np
 from PIL import Image, ImageDraw
+
+from .config import PACKAGE_DIR
 
 # body shapes: length, width, height (m); belt line, hood height, trunk/deck height (m);
 # from the front, as a fraction of the length: windshield base, roof start, roof end, rear-glass base;
@@ -25,20 +28,38 @@ BODIES = {
     "pickup":    dict(L=5.3, W=1.95, H=1.82, belt=1.08, hood=1.05, deck=1.08, ws=0.26, rs=0.36, re=0.55, rb=0.58, r=0.38),
 }
 
+# Body shape by words in the car's name; the first list with a match wins.
 KEYWORDS = [
+    ("sedan", ["sedan", "saloon", "e-tron gt"]),
     ("pickup", ["pickup", "pick-up", "truck", "hilux", "ranger", "f-150", "f150", "tacoma", "navara", "frontier",
-                "silverado", "ram 1500", "tundra", "porter", "bongo"]),
-    ("van", ["van", "minivan", "carnival", "sienna", "odyssey", "staria", "starex", "transit", "sprinter", "hiace"]),
-    ("suv", ["suv", "crossover", "4x4", "rav4", "cr-v", "crv", "tucson", "sportage", "santa fe", "sorento",
-             "x5", "x3", "q5", "q7", "glc", "gle", "highlander", "pilot", "explorer", "palisade", "telluride",
-             "outlander", "forester", "land cruiser", "prado", "pajero", "range rover", "discovery", "tiguan",
-             "kona", "seltos", "qashqai", "x-trail", "cx-5", "hr-v", "hrv", "ev6", "ioniq 5"]),
+                "silverado", "ram 1500", "tundra", "porter", "bongo", "colorado", "gladiator", "cybertruck",
+                "rexton sports", "korando sports", "actyon sports", "musso", "l200", "triton", "d-max", "amarok",
+                "ridgeline", "maverick"]),
+    ("van", ["van", "minivan", "mpv", "carnival", "sedona", "sienna", "odyssey", "staria", "starex", "transit",
+             "sprinter", "hiace", "alphard", "vellfire", "noah", "voxy", "v-class", "vito", "pacifica", "caravan"]),
+    ("suv", ["suv", "crossover", "4x4", "jeep", "rav4", "cr-v", "crv", "tucson", "sportage", "santa fe", "santafe",
+             "sorento", "highlander", "pilot", "explorer", "palisade", "telluride", "outlander", "forester",
+             "land cruiser", "prado", "pajero", "land rover", "range rover", "discovery", "defender", "tiguan",
+             "touareg", "id.4", "kona", "seltos", "qashqai", "x-trail", "cx-3", "cx-5", "cx-9", "hr-v", "hrv", "ev3",
+             "ev6", "ev9", "ioniq 5", "ioniq 9", "venue", "nexo", "maxcruz", "creta", "gv60", "gv70", "gv80", "niro",
+             "soul", "mohave", "trax", "trailblazer", "equinox", "traverse", "tahoe", "suburban", "qm3", "qm5", "qm6",
+             "xm3", "arkana", "koleos", "tivoli", "korando", "rexton", "torres", "actyon", "gla", "glb", "glc", "gle",
+             "gls", "g-class", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "ix", "ix3", "q2", "q3", "q5", "q7", "q8",
+             "e-tron", "cayenne", "macan", "xc40", "xc60", "xc90", "f-pace", "e-pace", "lexus nx", "lexus rx", "lexus ux",
+             "lexus lx", "lexus gx",
+             "rogue", "murano", "pathfinder", "patrol", "qx50", "qx60", "qx80", "expedition", "bronco", "escape",
+             "kuga", "aviator", "nautilus", "navigator", "corsair", "durango", "xt4", "xt5", "xt6", "escalade",
+             "model x", "model y", "3008", "5008", "aircross", "ds 7", "stelvio", "levante", "urus", "bentayga",
+             "cullinan", "atto 3", "countryman"]),
     ("city", ["smart", "fortwo", "forfour", "fiat 500", "mini", "spark", "morning", "picanto", "i10", "aygo",
               "up!", "twingo", "city car", "kei", "ray", "casper"]),
-    ("coupe", ["coupe", "coupé", "2-door", "2 door", "2dr", "mustang", "camaro", "86", "brz", "supra"]),
-    ("wagon", ["wagon", "estate", "touring", "avant", "variant", "sportwagon"]),
+    ("coupe", ["coupe", "coupé", "2-door", "2 door", "2dr", "mustang", "camaro", "86", "gt86", "brz", "supra",
+               "corvette", "challenger", "911", "boxster", "cayman", "amg gt", "z4", "tt", "r8", "f-type", "gt-r",
+               "gtr", "nissan z", "370z", "mx-5", "miata", "continental gt", "ferrari", "huracan", "lamborghini",
+               "mclaren"]),
+    ("wagon", ["wagon", "estate", "series touring", "m3 touring", "m5 touring", "avant", "variant", "sportwagon", "v60", "v90", "outback"]),
     ("hatchback", ["hatch", "hatchback", "golf", "polo", "yaris", "fit", "jazz", "i30", "ceed", "focus",
-                   "corolla hatch", "civic hatch", "5-door", "5 door"]),
+                   "5-door", "5 door", "veloster", "bolt", "leaf", "prius", "a-class", "1 series", "208", "308"]),
 ]
 
 
@@ -46,12 +67,21 @@ PLATE_W, PLATE_H = 0.50, 0.12   # front number plate (m)
 PLATE_MARK = (255, 0, 255)       # plate colour for finding the plate in the placed picture
 
 
+def _has_word(name: str, word: str) -> bool:
+    """Whole words only ("van" is not in "Avante", "q5" not in "Q50"), but "GLC300" has "glc"."""
+    end = r"(?!\d)" if word[-1].isdigit() else r"(?![a-z])"
+    return re.search(r"(?<![a-z0-9])" + re.escape(word) + end, name) is not None
+
+
 def body_from_name(name: str) -> str:
-    n = f" {(name or '').lower()} "
+    """Body shape of a car from its name, or "" when the name does not tell."""
+    n = (name or "").lower()
     for body, words in KEYWORDS:
-        if any(w in n for w in words):
+        if any(_has_word(n, w) for w in words):
             return body
-    return "sedan"
+    # a car the app knows by name that is in none of the lists is a sedan
+    known = (PACKAGE_DIR / "assets" / "car_labels.txt").read_text(encoding="utf-8").lower().splitlines()
+    return "sedan" if any(_has_word(n, k.strip()) for k in known if k.strip() and k[0] != "#") else ""
 
 
 def _boxes(p: dict) -> list[tuple[str, list[np.ndarray]]]:

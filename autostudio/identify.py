@@ -224,26 +224,42 @@ PAINT_RGB = {"black": (22, 23, 25), "dark grey": (60, 62, 66), "grey": (110, 113
              "light blue": (120, 170, 220), "purple": (100, 40, 130)}
 
 
-def paint_colour(embedding: np.ndarray) -> dict:
-    """Zero-shot paint colour of the car (CLIP looks past reflections and shadows, which
-    pixel statistics can't). Returns {colour, score, scores}."""
+def _zero_shot(kind: str, words: list[str], templates: list[str], embedding: np.ndarray) -> np.ndarray:
+    """How well each word describes the photo (sums to 1); the texts are encoded once and cached."""
     st = _load()
-    if "paint_text" not in st:
-        key = hashlib.md5(("|".join(PAINT_COLOURS + PAINT_TEMPLATES) + st["mid"]).encode()).hexdigest()
-        cache = CACHE_DIR / f"paint_{key}.npy"
+    if f"{kind}_text" not in st:
+        key = hashlib.md5(("|".join(words + templates) + st["mid"]).encode()).hexdigest()
+        cache = CACHE_DIR / f"{kind}_{key}.npy"
         if cache.exists():
-            st["paint_text"] = np.load(cache)
+            st[f"{kind}_text"] = np.load(cache)
         else:
             from .segment import make_session
             textual = make_session(library.model_path(st["mid"], f"{st['mid']}/textual.onnx"))
-            st["paint_text"] = _encode_texts(textual, SimpleTokenizer(), PAINT_COLOURS, PAINT_TEMPLATES)
-            np.save(cache, st["paint_text"])
-    logits = 100.0 * st["paint_text"] @ embedding
+            st[f"{kind}_text"] = _encode_texts(textual, SimpleTokenizer(), words, templates)
+            np.save(cache, st[f"{kind}_text"])
+    logits = 100.0 * st[f"{kind}_text"] @ embedding
     p = np.exp(logits - logits.max())
-    p /= p.sum()
+    return p / p.sum()
+
+
+def paint_colour(embedding: np.ndarray) -> dict:
+    """Zero-shot paint colour of the car (CLIP looks past reflections and shadows, which
+    pixel statistics can't). Returns {colour, score, scores}."""
+    p = _zero_shot("paint", PAINT_COLOURS, PAINT_TEMPLATES, embedding)
     i = int(p.argmax())
     return {"colour": PAINT_COLOURS[i], "score": float(p[i]),
             "scores": {c: round(float(v), 3) for c, v in sorted(zip(PAINT_COLOURS, p), key=lambda x: -x[1])}}
+
+
+# body shapes of clay.BODIES, in words CLIP knows
+BODY_WORDS = {"sedan": "sedan", "coupe": "two-door sports coupe", "hatchback": "hatchback", "wagon": "station wagon",
+              "suv": "SUV", "city": "tiny city car", "van": "minivan", "pickup": "pickup truck"}
+
+
+def body_shape(embedding: np.ndarray) -> str:
+    """Body shape seen in the photo, for cars whose name does not tell it."""
+    p = _zero_shot("body", list(BODY_WORDS.values()), ["a photo of a {}.", "a {} parked outside."], embedding)
+    return list(BODY_WORDS)[int(p.argmax())]
 
 
 def colour_in_text(text: str) -> str:

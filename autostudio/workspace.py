@@ -107,8 +107,27 @@ def add_photo(src_name: str, data: bytes | None = None, src_path: Path | None = 
         _items[iid] = it
         _save()
     if queue_it:
-        generate_all([iid])
+        start_new([iid])
     return dict(it)
+
+
+def names_first() -> bool:
+    """A new AI car is drawn from its name, so the user keeps or changes the names before drawing."""
+    from . import generate
+    s = get_settings()
+    return bool(s.gen_scene == "new" and s.ai_generate and generate.status()["ready"])
+
+
+def start_new(ids: list[str]) -> bool:
+    """Start work on photos just added. True when they now wait for their names (generate_all
+    draws them), False when they are being made right away."""
+    if not names_first():
+        generate_all(ids)
+        return False
+    for i in ids:
+        update(i, await_name=True)
+        enqueue_identify([i], False)   # one by one: each suggestion shows as soon as it is ready
+    return True
 
 
 def import_folder(folder: str) -> dict:
@@ -122,9 +141,8 @@ def import_folder(folder: str) -> dict:
                 added.append(add_photo(f.name, src_path=f, queue_it=False)["id"])
             except ValueError:
                 skipped += 1
-    if added:
-        generate_all(added)
-    return {"added": len(added), "skipped": skipped}
+    naming = start_new(added) if added else False
+    return {"added": len(added), "skipped": skipped, "ids": added, "naming": naming}
 
 
 def delete(item_id: str) -> None:
@@ -159,6 +177,8 @@ def enqueue(kind: str, item_id: str, extra: dict | None = None) -> None:
             # the photo being worked on right now keeps showing its live step
             if item_id in _items and _current.get("item") != item_id:
                 _items[item_id]["status"] = "queued"
+            if item_id in _items and kind != "cut":
+                _items[item_id]["await_name"] = False
     _jobs.put((kind, item_id, extra or {}))
 
 
@@ -466,7 +486,7 @@ def car_description(it: dict, photo: Image.Image, mask: Image.Image, s: studio.S
         rgb = identify.PAINT_RGB.get(wanted, rgb)
     body = adj.get("body") or "auto"
     if body == "auto":
-        body = clay.body_from_name(desc or name)
+        body = clay.body_from_name(f"{desc} {name}") or _body_in_photo(it["id"])
     if not desc:
         words = {"city": "city car", "suv": "SUV"}.get(body, body)
         desc = " ".join(w for w in (colour, name) if w)
@@ -474,6 +494,14 @@ def car_description(it: dict, photo: Image.Image, mask: Image.Image, s: studio.S
             desc += f" {words}"
         desc = desc.strip()
     return desc, body, rgb
+
+
+def _body_in_photo(item_id: str) -> str:
+    try:
+        return identify.body_shape(embedding(item_id))
+    except Exception as e:  # noqa: BLE001 - identification model missing or failing
+        print(f"[shape] body shape skipped: {e}", flush=True)
+        return "sedan"
 
 
 def paint_name(item_id: str, pixel_colour: str) -> str:
@@ -591,6 +619,13 @@ def _identify(ids: list[str], as_one_car: bool) -> None:
     else:
         for i in ids:
             update(i, ident={"status": "done", **identify.classify([embs[i]])})
+    _wait_for_name(ids)
+
+
+def _wait_for_name(ids: list[str]) -> None:
+    for i in ids:
+        if i in _items and get(i).get("await_name"):
+            update(i, status="naming")
 
 
 def rename(ids: list[str], name: str, remember: bool = True) -> None:
@@ -627,6 +662,7 @@ def _worker() -> None:
                         update(i, ident={"status": "error", "error": str(e)})
                         if get(i).get("status") == "cutting":
                             update(i, status="queued")
+                        _wait_for_name([i])
                     else:
                         update(i, status="error", error=str(e))
         finally:
@@ -652,13 +688,19 @@ def start_worker() -> None:
     # resume anything that was unfinished when the app was closed
     with _lock:
         pending = [i["id"] for i in _items.values() if i["status"] in ("queued", "cutting", "completing", "generating", "relighting", "rendering")]
+        for i in _items.values():   # closed while a name was being looked up: look it up again when needed
+            if (i.get("ident") or {}).get("status") == "working":
+                i["ident"] = None
     for iid in pending:
-        enqueue("process", iid)
+        if get(iid).get("await_name"):
+            enqueue_identify([iid], False)
+        else:
+            enqueue("process", iid)
     threading.Thread(target=_worker, daemon=True).start()
 
 
 def rerender_all() -> int:
-    ids = [i["id"] for i in list_items()]
+    ids = [i["id"] for i in list_items() if not i.get("await_name")]
     for iid in ids:
         enqueue("render", iid)
     return len(ids)
@@ -676,7 +718,10 @@ def reset_masks(ids: list[str]) -> None:
         with _lock:
             if i in _items:
                 _items[i].pop("light_report", None)
-        enqueue("process", i)
+        if i in _items and get(i).get("await_name"):
+            enqueue_identify([i], False)
+        else:
+            enqueue("process", i)
 
 
 # ---------------------------------------------------------------- export
