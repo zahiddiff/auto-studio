@@ -212,8 +212,8 @@ def put_settings(d: dict = Body(...)):
 
 
 @app.post("/api/brand/logo")
-async def upload_logo(file: UploadFile = File(...)):
-    data = await file.read()
+def upload_logo(file: UploadFile = File(...)):
+    data = file.file.read()
     try:
         im = Image.open(io.BytesIO(data))
         im.load()
@@ -267,12 +267,12 @@ def items():
 
 
 @app.post("/api/items/upload")
-async def upload(files: list[UploadFile] = File(...)):
+def upload(files: list[UploadFile] = File(...)):   # not async: loading the AI libraries must not freeze the page
     _require_ready()
     added, errors = [], []
     for f in files:
         try:
-            added.append(workspace.add_photo(f.filename or "photo.jpg", data=await f.read(), queue_it=False))
+            added.append(workspace.add_photo(f.filename or "photo.jpg", data=f.file.read(), queue_it=False))
         except ValueError as e:
             errors.append(str(e))
     naming = workspace.start_new([a["id"] for a in added]) if added else False

@@ -115,7 +115,7 @@ def names_first() -> bool:
     """A new AI car is drawn from its name, so the user keeps or changes the names before drawing."""
     from . import generate
     s = get_settings()
-    return bool(s.gen_scene == "new" and s.ai_generate and generate.status()["ready"])
+    return bool(s.gen_scene == "new" and s.ai_generate and generate.installed())
 
 
 def start_new(ids: list[str]) -> bool:
@@ -697,6 +697,13 @@ def start_worker() -> None:
         else:
             enqueue("process", iid)
     threading.Thread(target=_worker, daemon=True).start()
+    threading.Thread(target=_warm_up, daemon=True).start()
+
+
+def _warm_up() -> None:
+    """Load the AI libraries while the user looks around: the first use takes up to a minute."""
+    from . import generate
+    generate.status()
 
 
 def rerender_all() -> int:

@@ -44,6 +44,14 @@ _lock = threading.Lock()
 _pipes: dict = {}
 
 
+def installed() -> bool:
+    """Like status()["ready"], without loading the AI libraries (up to a minute the first time)."""
+    from importlib.util import find_spec
+    from . import relight
+    return all(library.is_installed(library.get_item(i)) for i in (ITEM_ID, relight.ITEM_ID)) and all(
+        find_spec(m) for m in ("torch", "diffusers", "transformers"))
+
+
 def status() -> dict:
     from . import relight
     model_ok = library.is_installed(library.get_item(ITEM_ID))
