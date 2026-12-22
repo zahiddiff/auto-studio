@@ -134,6 +134,11 @@ def logo_preview(style: str = "script"):
 @app.post("/api/generate-all")
 def generate_all(d: dict = Body(default={})):
     _require_ready()
+    # names: {photo id: {"name": ..., "remember": the user chose it, not just kept the AI's guess}}
+    known = {i["id"] for i in workspace.list_items()}
+    for iid, n in (d.get("names") or {}).items():
+        if iid in known:
+            workspace.rename([iid], str(n.get("name", "")), remember=bool(n.get("remember")))
     return workspace.generate_all(d.get("ids"), bool(d.get("force_relight")))
 
 
@@ -270,9 +275,8 @@ async def upload(files: list[UploadFile] = File(...)):
             added.append(workspace.add_photo(f.filename or "photo.jpg", data=await f.read(), queue_it=False))
         except ValueError as e:
             errors.append(str(e))
-    if added:
-        workspace.generate_all([a["id"] for a in added])
-    return {"added": added, "errors": errors}
+    naming = workspace.start_new([a["id"] for a in added]) if added else False
+    return {"added": added, "errors": errors, "naming": naming}
 
 
 @app.post("/api/items/import-folder")
@@ -323,7 +327,8 @@ def identify_items(d: dict = Body(...)):
     ids = d.get("ids", [])
     if not ids:
         raise HTTPException(400, "Select at least one photo.")
-    workspace.enqueue_identify(ids, bool(d.get("as_one_car")))
+    for group in ([[i] for i in ids] if d.get("one_by_one") else [ids]):
+        workspace.enqueue_identify(group, bool(d.get("as_one_car")))
     return {"ok": True, "warning": identify.WARNING}
 
 

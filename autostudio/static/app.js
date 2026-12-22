@@ -27,8 +27,9 @@ const fmtBytes = b => b >= 1e9 ? (b / 1e9).toFixed(2) + " GB" : (b / 1e6).toFixe
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
 /* ---------------------------------------------------------------- dialog */
-function dialog({ title, body, buttons }) {
+function dialog({ title, body, buttons, wide = false }) {
   return new Promise(resolve => {
+    $("#dialog .dialog").classList.toggle("wide", wide);
     $("#dlg-title").textContent = title;
     const b = $("#dlg-body"); b.innerHTML = "";
     if (typeof body === "string") b.append(el("p", "", body)); else if (body) b.append(body);
@@ -144,7 +145,7 @@ $("#btn-dl-required").onclick = async () => { await api("/api/library/install-re
 $("#btn-continue").onclick = () => show("photos");
 
 /* ---------------------------------------------------------------- photos */
-const STATUS_TEXT = { queued: "Waiting…", cutting: "Removing background…", relighting: "AI studio lighting…", completing: "AI completing car…", generating: "AI generating picture…", rendering: "Placing in studio…", done: "", error: "Error" };
+const STATUS_TEXT = { queued: "Waiting…", cutting: "Removing background…", relighting: "AI studio lighting…", completing: "AI completing car…", generating: "AI generating picture…", rendering: "Placing in studio…", naming: "Check the name", done: "", error: "Error" };
 const WORKING = ["queued", "cutting", "completing", "generating", "relighting", "rendering"];
 const fmtTime = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`;
 
@@ -204,6 +205,7 @@ function renderGrid() {
   const working = (cnt.queued || 0) + (cnt.cutting || 0) + (cnt.relighting || 0) + (cnt.rendering || 0);
   let line = `${q.total || 0} photo(s) · ${cnt.done || 0} ready`;
   if (working) line += ` · ${working} in progress`;
+  if (cnt.naming) line += ` · ${cnt.naming} waiting for a name (press Generate)`;
   if (cnt.error) line += ` · ${cnt.error} with errors`;
   if (state.selected.size) line += ` · ${state.selected.size} selected`;
   $("#statusline").textContent = line;
@@ -237,15 +239,83 @@ async function refreshItems() {
 async function uploadFiles(files) {
   files = [...files].filter(f => f.type.startsWith("image/") || /\.(jpe?g|png|webp|bmp|tiff?)$/i.test(f.name));
   if (!files.length) return;
-  let done = 0, errors = [];
+  let done = 0, errors = [], toName = [];
   for (let i = 0; i < files.length; i += 8) {  // small batches keep memory low for 1000+ photos
     const fd = new FormData();
     files.slice(i, i + 8).forEach(f => fd.append("files", f, f.name));
-    try { const r = await api("/api/items/upload", { method: "POST", body: fd }); done += r.added.length; errors.push(...r.errors); }
+    try { const r = await api("/api/items/upload", { method: "POST", body: fd }); done += r.added.length; errors.push(...r.errors); if (r.naming) toName.push(...r.added.map(a => a.id)); }
     catch (e) { errors.push(e.message); }
     $("#statusline").textContent = `Uploading… ${Math.min(i + 8, files.length)} / ${files.length}`;
   }
   toast(`${done} photo(s) added` + (errors.length ? `, ${errors.length} skipped` : ""), !!errors.length && !done);
+  await refreshItems();
+  if (toName.length) nameAndGenerate(toName);
+}
+
+/* Name each car, then draw: a new AI car is drawn from its name, so every photo shows the suggested
+   name to keep or change. Suggestions appear as they are found; typed names are never overwritten. */
+async function nameAndGenerate(ids, note) {
+  if (!$("#dialog").hidden) return;
+  const box = el("div");
+  box.append(el("p", "", "Each car is drawn from its name. Keep the suggested name, or type your own."));
+  box.append(el("div", "warnbox", state.info?.identify_warning || "AI car names can be wrong."));
+  if (note) box.append(el("div", "warnbox", note));
+  const list = el("div", "names"); box.append(list);
+  const rows = ids.map(id => {
+    const it = state.items.find(i => i.id === id) || {};
+    const row = el("div", "name-item"), img = el("img"), main = el("div", "name-main");
+    img.src = `/api/items/${id}/original`; img.loading = "lazy"; img.alt = "";
+    const inp = el("input"); inp.type = "text"; inp.value = it.name || "";
+    inp.setAttribute("aria-label", `Car name for ${it.source_name || "photo"}`);
+    const hint = el("div", "name-hint"), picks = el("div", "name-picks");
+    main.append(el("div", "name-file", it.source_name || ""), inp, hint, picks);
+    row.append(img, main); list.append(row);
+    const r = { id, inp, hint, picks, saved: it.name || "", touched: false, ready: false };
+    inp.oninput = () => { r.touched = true; update(); };
+    return r;
+  });
+  function update() {
+    for (const r of rows) {
+      const it = state.items.find(i => i.id === r.id), id = it?.ident;
+      const found = id?.status === "done" && id.candidates?.length ? id.candidates : null;
+      r.ready = !it || !!found || id?.status === "error" || !!r.saved || r.touched;
+      if (found && !r.picks.childElementCount) {
+        if (!r.touched && !r.saved) r.inp.value = found[0].name;
+        for (const c of found.slice(0, 4)) {
+          const b = el("button", "pick", c.name); b.type = "button";
+          b.onclick = () => { r.inp.value = c.name; r.touched = true; update(); };
+          r.picks.append(b);
+        }
+      }
+      const top = found?.[0], sure = top && (top.source === "memory" || top.score >= 0.6);
+      let text = id?.status === "working" ? "Finding the name… (the first time takes about a minute)" : "Waiting for the car before it…", warn = false;
+      if (r.touched) text = r.inp.value.trim() ? "Your name" : "No name: the AI only gets the colour and shape from the photo";
+      else if (r.saved) text = "Current name";
+      else if (top) { text = top.source === "memory" ? "Looks like a car you named before" : sure ? "Suggested name: check it" : "Not sure about this one: please check"; warn = !sure; }
+      else if (id?.status === "error") { text = "No suggestion: type the name"; warn = true; }
+      r.hint.textContent = text; r.hint.classList.toggle("warn", warn);
+      r.inp.placeholder = r.ready ? "Make and model, e.g. Hyundai Tucson" : "Finding the name…";
+    }
+    const ready = rows.filter(r => r.ready).length, go = $("#dlg-buttons .primary");
+    if (go) { go.disabled = ready < rows.length; go.textContent = go.disabled ? `Finding names… ${ready} of ${rows.length}` : `Draw ${rows.length} picture${rows.length > 1 ? "s" : ""}`; }
+  }
+  const missing = rows.filter(r => { const it = state.items.find(i => i.id === r.id); return it && !r.saved && !it.ident && !it.await_name; });
+  if (missing.length) {
+    try { await api("/api/items/identify", { method: "POST", json: { ids: missing.map(r => r.id), one_by_one: true } }); }
+    catch (e) { toast(e.message, true); return; }
+  }
+  const answer = dialog({ title: "Name your cars", body: box, wide: true, buttons: [{ label: "Later", value: false }, { label: "Draw", value: true, primary: true }] });
+  // Enter goes to the next car instead of starting everything
+  rows.forEach((r, i) => { r.inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); (rows[i + 1]?.inp || $("#dlg-buttons .primary")).focus(); } }; });
+  update(); refreshItems();
+  const timer = setInterval(update, 500);
+  const ok = await answer;
+  clearInterval(timer);
+  if (!ok) { toast("Nothing drawn yet. Press Generate when you are ready."); return; }
+  const names = {};
+  for (const r of rows) { const name = r.inp.value.trim(); names[r.id] = { name, remember: r.touched && !!name && name !== r.saved }; }
+  try { await api("/api/generate-all", { method: "POST", json: { ids: rows.map(r => r.id), names } }); }
+  catch (e) { toast(e.message, true); }
   refreshItems();
 }
 $("#file-input").onchange = e => { uploadFiles(e.target.files); e.target.value = ""; };
@@ -257,7 +327,7 @@ dz.ondrop = e => { e.preventDefault(); dz.classList.remove("drag"); uploadFiles(
 $("#btn-folder").onclick = async () => {
   const r = await askText("Import a folder", "Paste the full folder path on this PC (all photos inside, including sub-folders, are added). Example: C:\\Users\\Dealer\\Pictures\\Cars");
   if (!r || !r.text) return;
-  try { const x = await api("/api/items/import-folder", { method: "POST", json: { path: r.text } }); toast(`${x.added} photo(s) added` + (x.skipped ? `, ${x.skipped} skipped` : "")); refreshItems(); }
+  try { const x = await api("/api/items/import-folder", { method: "POST", json: { path: r.text } }); toast(`${x.added} photo(s) added` + (x.skipped ? `, ${x.skipped} skipped` : "")); await refreshItems(); if (x.naming) nameAndGenerate(x.ids); }
   catch (e) { toast(e.message, true); }
 };
 $("#btn-select-all").onclick = () => {
@@ -298,6 +368,10 @@ $("#btn-generate").onclick = async () => {
   const st = state.settings || await api("/api/settings");
   const gen = st.ai_generate && rs.generate?.ready;
   const ai = !gen && st.ai_light && rs.ready;
+  if (gen && st.gen_scene === "new") {
+    nameAndGenerate(ids || state.items.map(i => i.id), rs.device === "cpu" ? "No graphics card found: AI Generate takes about 12-15 minutes per photo on this PC (Draft about 6-9). You can leave it running overnight." : "");
+    return;
+  }
   const box = el("div");
   box.append(el("p", "", `Generate ${n} studio picture(s) with the current studio settings${gen ? ", painted by AI Generate" : ai ? " and AI Studio Lighting" : ""}.`));
   if ((gen || ai) && rs.device === "cpu") box.append(el("div", "warnbox", gen
