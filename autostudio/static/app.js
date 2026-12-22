@@ -159,7 +159,11 @@ function cardFor(it) {
   info.append(el("div", "title"), el("div", "sub"));
   c.append(info);
   chk.onclick = e => { e.stopPropagation(); toggleSel(it.id); };
-  c.onclick = e => { if (e.ctrlKey || e.metaKey || e.shiftKey) toggleSel(it.id); else openEditor(it.id); };
+  c.onclick = e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) toggleSel(it.id);
+    else if (state.items.find(i => i.id === it.id)?.await_name) nameAndGenerate([it.id]);
+    else openEditor(it.id);
+  };
   updateCard(c, it);
   return c;
 }
@@ -205,7 +209,7 @@ function renderGrid() {
   const working = (cnt.queued || 0) + (cnt.cutting || 0) + (cnt.relighting || 0) + (cnt.rendering || 0);
   let line = `${q.total || 0} photo(s) · ${cnt.done || 0} ready`;
   if (working) line += ` · ${working} in progress`;
-  if (cnt.naming) line += ` · ${cnt.naming} waiting for a name (press Generate)`;
+  if (cnt.naming) line += ` · ${cnt.naming} waiting for a name (click the photo, or press Generate)`;
   if (cnt.error) line += ` · ${cnt.error} with errors`;
   if (state.selected.size) line += ` · ${state.selected.size} selected`;
   $("#statusline").textContent = line;
@@ -240,6 +244,7 @@ async function uploadFiles(files) {
   files = [...files].filter(f => f.type.startsWith("image/") || /\.(jpe?g|png|webp|bmp|tiff?)$/i.test(f.name));
   if (!files.length) return;
   let done = 0, errors = [], toName = [];
+  toast(`Adding ${files.length} photo${files.length > 1 ? "s" : ""}…`);
   for (let i = 0; i < files.length; i += 8) {  // small batches keep memory low for 1000+ photos
     const fd = new FormData();
     files.slice(i, i + 8).forEach(f => fd.append("files", f, f.name));
@@ -324,12 +329,19 @@ dz.ondragover = e => { e.preventDefault(); dz.classList.add("drag"); };
 dz.ondragleave = () => dz.classList.remove("drag");
 dz.ondrop = e => { e.preventDefault(); dz.classList.remove("drag"); uploadFiles(e.dataTransfer.files); };
 
+const desktop = window.chrome?.webview;   // the Auto Studio window (packaging/desktop): it has a folder picker
+desktop?.addEventListener("message", e => { if (e.data?.folder) importFolder(e.data.folder); });
 $("#btn-folder").onclick = async () => {
+  if (desktop) { desktop.postMessage("pick-folder"); return; }
   const r = await askText("Import a folder", "Paste the full folder path on this PC (all photos inside, including sub-folders, are added). Example: C:\\Users\\Dealer\\Pictures\\Cars");
   if (!r || !r.text) return;
-  try { const x = await api("/api/items/import-folder", { method: "POST", json: { path: r.text } }); toast(`${x.added} photo(s) added` + (x.skipped ? `, ${x.skipped} skipped` : "")); await refreshItems(); if (x.naming) nameAndGenerate(x.ids); }
-  catch (e) { toast(e.message, true); }
+  importFolder(r.text);
 };
+async function importFolder(path) {
+  toast("Adding photos…");
+  try { const x = await api("/api/items/import-folder", { method: "POST", json: { path } }); toast(`${x.added} photo(s) added` + (x.skipped ? `, ${x.skipped} skipped` : "")); await refreshItems(); if (x.naming) nameAndGenerate(x.ids); }
+  catch (e) { toast(e.message, true); }
+}
 $("#btn-select-all").onclick = () => {
   if (state.selected.size === state.items.length) state.selected.clear(); else state.items.forEach(i => state.selected.add(i.id));
   renderGrid();
@@ -634,6 +646,19 @@ function readForm() {
   return d;
 }
 async function loadSettings() {
+  // the saved settings first: the form must never be shown, or saved, before they are filled in
+  form.inert = !state.settings;
+  for (;;) {
+    try { state.settings = await api("/api/settings"); break; }
+    catch (e) { if (state.settings || state.view !== "settings") return; await new Promise(r => setTimeout(r, 1000)); }
+  }
+  fillForm(state.settings); form.inert = false;
+  const sel = $("#preview-item"), cur = sel.value;
+  sel.innerHTML = '<option value="">Empty studio</option>';
+  const done = state.items.filter(i => i.status === "done");
+  for (const it of done.slice(0, 200)) { const o = el("option", "", it.name || it.source_name); o.value = it.id; sel.append(o); }
+  sel.value = cur && done.some(i => i.id === cur) ? cur : (done[0]?.id || "");
+  updatePreview(); loadBoxes();
   const rs = await api("/api/relight-status").catch(() => null);
   if (rs) {
     const cb = $("input[name=ai_light]");
@@ -651,17 +676,10 @@ async function loadSettings() {
     $("#generate-note").textContent = g.ready ? (g.note || "Ready.") : (g.note || "");
     $("textarea[name=gen_prompt]").placeholder = rs.generate_prompt || "";
   }
-  state.settings = await api("/api/settings");
-  fillForm(state.settings);
-  const sel = $("#preview-item"), cur = sel.value;
-  sel.innerHTML = '<option value="">Empty studio</option>';
-  const done = state.items.filter(i => i.status === "done");
-  for (const it of done.slice(0, 200)) { const o = el("option", "", it.name || it.source_name); o.value = it.id; sel.append(o); }
-  sel.value = cur && done.some(i => i.id === cur) ? cur : (done[0]?.id || "");
-  updatePreview(); loadBoxes();
 }
 let saveTimer;
 async function saveSettings(extra = {}) {
+  if (!state.settings || form.inert) return;   // not loaded yet: saving now would overwrite them with blanks
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
     try { state.settings = await api("/api/settings", { method: "PUT", json: { ...readForm(), ...extra } }); fillForm(state.settings); updatePreview(); loadBoxes(); }

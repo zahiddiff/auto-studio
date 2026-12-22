@@ -110,6 +110,13 @@ about 1 GB, 7.5 GB and 9 GB). Placing a cut-out in the studio takes about 0.5 s.
 BiRefNet usually takes under 1 s. 1,000 photos take about 30 min with ISNet on CPU, or roughly 5 hours with BiRefNet
 General on CPU (fine overnight).
 
+### Windows: installer (recommended)
+
+Download **`AutoStudio-Setup.exe`** from the [releases page](https://github.com/zahiddiff/auto-studio/releases) and run it.
+Auto Studio gets its own window and shortcuts, and is removed in Windows *Settings → Apps*. To update, run the newer
+installer: photos, settings and AI models are kept. If something goes wrong, the reason is in `data\log.txt` in the
+install folder. To build the installer: `py -3 packaging/build_installer.py <version>`.
+
 ## Install & run
 
 **Windows**
