@@ -165,9 +165,18 @@ def _prep(cutout: Image.Image) -> np.ndarray:
 
 
 def image_embedding(cutout: Image.Image) -> np.ndarray:
-    st = _load()
-    sess = st["visual"]
-    e = sess.run(None, {sess.get_inputs()[0].name: _prep(cutout)})[0][0].astype(np.float32)
+    return _embed(_prep(cutout))
+
+
+def picture_embedding(im: Image.Image) -> np.ndarray:
+    """Embedding of a square picture as it is (a part of a photo)."""
+    x = np.asarray(im.convert("RGB").resize((224, 224), Image.BICUBIC), np.float32) / 255.0
+    return _embed(((x - MEAN) / STD).transpose(2, 0, 1)[None].astype(np.float32))
+
+
+def _embed(x: np.ndarray) -> np.ndarray:
+    sess = _load()["visual"]
+    e = sess.run(None, {sess.get_inputs()[0].name: x})[0][0].astype(np.float32)
     return e / np.linalg.norm(e)
 
 
@@ -224,8 +233,8 @@ PAINT_RGB = {"black": (22, 23, 25), "dark grey": (60, 62, 66), "grey": (110, 113
              "light blue": (120, 170, 220), "purple": (100, 40, 130)}
 
 
-def _zero_shot(kind: str, words: list[str], templates: list[str], embedding: np.ndarray) -> np.ndarray:
-    """How well each word describes the photo (sums to 1); the texts are encoded once and cached."""
+def text_embeddings(kind: str, words: list[str], templates: list[str]) -> np.ndarray:
+    """One embedding per word; the texts are encoded once and cached."""
     st = _load()
     if f"{kind}_text" not in st:
         key = hashlib.md5(("|".join(words + templates) + st["mid"]).encode()).hexdigest()
@@ -237,7 +246,12 @@ def _zero_shot(kind: str, words: list[str], templates: list[str], embedding: np.
             textual = make_session(library.model_path(st["mid"], f"{st['mid']}/textual.onnx"))
             st[f"{kind}_text"] = _encode_texts(textual, SimpleTokenizer(), words, templates)
             np.save(cache, st[f"{kind}_text"])
-    logits = 100.0 * st[f"{kind}_text"] @ embedding
+    return st[f"{kind}_text"]
+
+
+def _zero_shot(kind: str, words: list[str], templates: list[str], embedding: np.ndarray) -> np.ndarray:
+    """How well each word describes the photo (sums to 1)."""
+    logits = 100.0 * text_embeddings(kind, words, templates) @ embedding
     p = np.exp(logits - logits.max())
     return p / p.sum()
 
@@ -260,6 +274,21 @@ def body_shape(embedding: np.ndarray) -> str:
     """Body shape seen in the photo, for cars whose name does not tell it."""
     p = _zero_shot("body", list(BODY_WORDS.values()), ["a photo of a {}.", "a {} parked outside."], embedding)
     return list(BODY_WORDS)[int(p.argmax())]
+
+
+SURE = 0.85      # names the AI is less sure of than this are often wrong (12 of 21 test photos were right)
+
+FRONT = ["a photo of the front of a car.", "a car facing the camera.", "a car with its headlights and grille visible.",
+         "a car from the front three-quarter angle."]
+REAR = ["a photo of the rear of a car.", "a car facing away from the camera.",
+        "a car with its tail lights and rear window visible.", "a car from the rear three-quarter angle."]
+
+
+def front_view(embedding: np.ndarray) -> bool:
+    """Whether the photo shows the front of the car, not its back."""
+    t = text_embeddings("view", FRONT + REAR, ["{}"])
+    f, r = (m / np.linalg.norm(m) for m in (t[:len(FRONT)].mean(0), t[len(FRONT):].mean(0)))
+    return float(100.0 * (r - f) @ embedding) < 0.35
 
 
 def colour_in_text(text: str) -> str:

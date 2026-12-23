@@ -104,13 +104,16 @@
           <p class="hint" id="generate-note"></p>
           <div class="row"><label>Picture</label>
             <select name="gen_scene">
-              <option value="new">New AI car, Encar angle (same model and colour)</option>
+              <option value="new">New AI car (same model and colour)</option>
               <option value="ai">Your real car, AI-drawn studio room</option>
               <option value="studio">Your real car, fixed studio</option>
             </select></div>
-          <p class="hint">“New AI car” draws a new picture of the same model and colour from the front three-quarter angle,
-            like Encar, whatever the angle of the photo. It is <b>not a photo of the actual car</b>: condition, wheels, trim and
+          <p class="hint">“New AI car” draws a new picture of the same car. When the photo shows the front of the car, the AI
+            draws over it, so the shape, lights and grille follow your car. Other photos (from behind, from the side, cut off)
+            are drawn from the car's name at the front three-quarter angle, like Encar. It is <b>not a photo of the actual car</b>: condition, wheels, trim and
             badges can differ. Give each car its name (or a description in the photo editor) so the AI knows the model.</p>
+          <div class="row"><label>Follow the car in the photo</label><input type="checkbox" name="gen_follow"></div>
+          <p class="hint">Off: every car is drawn from its name only, always at the same angle.</p>
 <div class="row"><label>Dealer badge on the number plate</label><input type="checkbox" name="gen_plate_badge"></div>
 <p class="hint">“New AI car”: the AI cannot write a real plate, so your plate badge (Number-plate cover below) is put on
 the plate, in perspective. Roof aerials are removed automatically.</p>
@@ -212,6 +215,7 @@ the plate, in perspective. Roof aerials are removed automatically.</p>
             <option value="isnet-general">ISNet (low memory)</option>
           </select></div>
         <p class="hint" id="seg-in-use"></p>
+        <p class="hint">Parts of another car or a plant still in the picture? Choose BiRefNet General and press “Redo cut-outs”. It is slower and needs 16 GB of memory.</p>
         <div class="row"><label>JPEG quality</label><input type="range" name="jpeg_quality" min="70" max="100" step="1"></div>
         <div class="settings-buttons">
           <button class="btn primary" id="btn-apply-all" type="button">Apply to all photos</button>
@@ -284,7 +288,7 @@ the plate, in perspective. Roof aerials are removed automatically.</p>
       <div class="row" id="row-desc"><label>Car for AI</label><input type="text" id="adj-desc" placeholder="e.g. silver 2019 Honda Civic coupe"></div>
       <div class="row" id="row-body"><label>Body</label>
         <select id="adj-body">
-          <option value="auto">Auto (from the name)</option>
+          <option value="auto">Auto (follow the photo)</option>
           <option value="sedan">Sedan</option><option value="coupe">Coupe</option><option value="hatchback">Hatchback</option>
           <option value="wagon">Wagon / estate</option><option value="suv">SUV</option><option value="city">City car</option>
           <option value="van">Van / minivan</option><option value="pickup">Pickup</option>
@@ -296,7 +300,7 @@ the plate, in perspective. Roof aerials are removed automatically.</p>
           <option value="off">Off for this photo</option>
         </select></div>
       <p class="hint" id="ed-light"></p>
-      <p class="warnbox" id="ed-new" style="display:none">⚠ This is a new AI picture of the same model and colour, not a photo of the actual car. Check the model looks right; tell customers the picture is an illustration.</p>
+      <p class="warnbox" id="ed-new" style="display:none">⚠ This is a new AI picture of the same model and colour, not a photo of the actual car. Check the model looks right; tell customers the picture is an illustration. <span id="ed-new-how"></span></p>
       <p class="warnbox" id="ed-generated" style="display:none">⚠ This picture was painted by AI from the photo. Check badges, wheels, lights and trim against the real car before publishing. If something looks wrong, try another AI version, or set AI Generate to “Off for this photo” to use the real photo instead.</p>
       <p class="warnbox" id="ed-completed" style="display:none">⚠ Part of this car was outside the photo and was drawn by AI. Check that it matches the real car before publishing. If something looks wrong, try another AI version, or set AI Complete to “Off for this photo”.</p>
       <button class="btn small" id="adj-variant" title="Run the AI again for this photo with a different random start. Takes a few minutes without a graphics card.">↻ Try another AI version</button>

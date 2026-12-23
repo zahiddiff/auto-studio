@@ -102,9 +102,10 @@ class StudioSettings:
     plate_use_logo: bool = False  # put the uploaded logo on the badge instead of text
     ai_generate: bool = True      # AI Generate: the AI draws the whole studio photo (when installed)
     gen_prompt: str = ""          # prompt for AI Generate, the same for every car ("" = built-in)
-    gen_scene: str = "new"
-    gen_plate_badge: bool = True  # "New AI car": the dealer's badge on the number plate        # new: a new AI picture of the same model and colour at the Encar angle |
+    gen_scene: str = "new"        # new: a new AI picture of the same model and colour |
                                   # ai: the real car repainted in an AI-drawn room | studio: real car, fixed studio
+    gen_follow: bool = True       # "New AI car": draw over the car in the photo when it shows the front
+    gen_plate_badge: bool = True  # "New AI car": the dealer's badge on the number plate
     ai_light: bool = True         # AI Studio Lighting (IC-Light), used when installed
     ai_scope: str = "all"         # all photos | auto: only badly lit photos (dark / colour cast)
     ai_complete: bool = True      # AI Complete: draw the cut-off part of a car (when installed)

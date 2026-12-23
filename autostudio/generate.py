@@ -464,6 +464,11 @@ def turntable_guide(size: tuple[int, int], geom: dict) -> Image.Image:
 
 NEW_STRENGTH = 0.85   # how much the AI repaints the clay model
 NEW_CONTROL = 0.55    # how closely it follows the clay model's lines
+# "New AI car" from a photo that shows the car's front: the AI repaints the real car instead of the clay
+# model. Less than 0.5 leaves street reflections and shadows, more than 0.6 changes the lights and grille.
+FOLLOW_STRENGTH = 0.55
+FOLLOW_CONTROL = 0.8
+FOLLOW_REFERENCE = 0.7
 NEW_PROMPT = ("professional automotive studio photograph of a {desc}, front three-quarter view, the whole car with all "
               "four wheels, blank number plate, standing in the middle of a large round turntable in a {room}, "
               "{light}, glossy paint, "

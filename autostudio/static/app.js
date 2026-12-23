@@ -262,7 +262,7 @@ async function uploadFiles(files) {
 async function nameAndGenerate(ids, note) {
   if (!$("#dialog").hidden) return;
   const box = el("div");
-  box.append(el("p", "", "Each car is drawn from its name. Keep the suggested name, or type your own."));
+  box.append(el("p", "", "The AI draws each car from its photo and its name. Keep the suggested name, or type your own. Adding the year helps, e.g. 2005 Toyota Corolla."));
   box.append(el("div", "warnbox", state.info?.identify_warning || "AI car names can be wrong."));
   if (note) box.append(el("div", "warnbox", note));
   const list = el("div", "names"); box.append(list);
@@ -292,11 +292,11 @@ async function nameAndGenerate(ids, note) {
           r.picks.append(b);
         }
       }
-      const top = found?.[0], sure = top && (top.source === "memory" || top.score >= 0.6);
+      const top = found?.[0], sure = top && (top.source === "memory" || top.score >= 0.85);
       let text = id?.status === "working" ? "Finding the name… (the first time takes about a minute)" : "Waiting for the car before it…", warn = false;
       if (r.touched) text = r.inp.value.trim() ? "Your name" : "No name: the AI only gets the colour and shape from the photo";
       else if (r.saved) text = "Current name";
-      else if (top) { text = top.source === "memory" ? "Looks like a car you named before" : sure ? "Suggested name: check it" : "Not sure about this one: please check"; warn = !sure; }
+      else if (top) { text = top.source === "memory" ? "Looks like a car you named before" : sure ? "Suggested name: check it" : "Not sure about this one: please check it, or type the right name"; warn = !sure; }
       else if (id?.status === "error") { text = "No suggestion: type the name"; warn = true; }
       r.hint.textContent = text; r.hint.classList.toggle("warn", warn);
       r.inp.placeholder = r.ready ? "Make and model, e.g. Hyundai Tucson" : "Finding the name…";
@@ -475,6 +475,8 @@ function syncEditor(force = false) {
   $("#adj-variant").style.display = (it.ai_completed || it.ai_generated || it.relit_key) ? "" : "none";
   $("#ed-generated").style.display = it.ai_generated && !it.ai_new ? "" : "none";
   $("#ed-new").style.display = it.ai_generated && it.ai_new ? "" : "none";
+  $("#ed-new-how").textContent = it.ai_follow ? "The AI drew over the car in your photo."
+    : "The front could not be followed from this photo (car seen from behind, from the side, cut off or small, or a body shape was picked), so the AI drew the car from its name.";
   const newMode = (state.settings?.gen_scene || "new") === "new";
   $("#row-desc").style.display = newMode ? "" : "none";
   $("#row-body").style.display = newMode ? "" : "none";

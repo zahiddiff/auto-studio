@@ -77,8 +77,9 @@ def unload() -> None:
 def auto_model() -> str:
     """Best model this PC can run: BiRefNet with a GPU or 16 GB RAM, else ISNet. With DirectML
     (the Windows graphics-card plugin) BiRefNet needs more than 8 GB of graphics memory: on smaller
-    or unknown cards ISNet, as running out of memory there can leave the card unusable."""
-    gpu = library.gpu_providers()
+    or unknown cards ISNet, as running out of memory there can leave the card unusable. Next to the AI
+    engine the cut-out runs on the processor (library.onnx_providers), so there the RAM decides."""
+    gpu = library.onnx_providers()
     if gpu:
         strong = not ("DmlExecutionProvider" in gpu and library.gpu_memory_gb() < 10)
     else:
