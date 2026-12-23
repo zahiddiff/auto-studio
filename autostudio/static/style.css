@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --line: #2a2f3a; --text: #e8eaef; --muted: #8b93a3;
   --accent: #e23744; --accent2: #ff5a66; --ok: #2fbf71; --warn: #f0a92e; --err: #ef4d5a; --radius: 10px;
 }
@@ -160,6 +161,17 @@ main { flex: 1; padding: 20px; min-height: 0; }
 .plate-buttons { display: flex; gap: 6px; }
 .editor-foot { margin-top: auto; padding-top: 16px; display: flex; gap: 8px; justify-content: space-between; }
 .dialog { width: min(480px, 100%); padding: 18px 20px; }
+.dialog.wide { width: min(720px, 100%); }
+.names { max-height: min(56vh, 620px); overflow: auto; margin-top: 12px; border-top: 1px solid var(--line); }
+.name-item { display: flex; gap: 14px; padding: 12px 6px 12px 0; border-bottom: 1px solid var(--line); }
+.name-item img { width: 150px; height: 100px; object-fit: cover; border-radius: 8px; background: var(--panel2); flex: 0 0 auto; }
+.name-main { flex: 1; min-width: 0; }
+.name-file, .name-hint { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.name-hint.warn { color: #f0b84a; }
+.name-picks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.pick { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 7px; padding: 4px 9px; font: inherit; font-size: 12px; cursor: pointer; }
+.pick:hover { border-color: var(--accent); }
+@media (max-width: 560px) { .name-item img { width: 96px; height: 72px; } }
 .dialog h3 { color: var(--text); text-transform: none; letter-spacing: 0; font-size: 17px; margin: 0 0 10px; }
 .dialog input[type=text] { width: 100%; background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 7px; padding: 8px 10px; font: inherit; margin: 6px 0; }
 .dialog label.chk { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; margin-top: 6px; }

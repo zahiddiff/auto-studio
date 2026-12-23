@@ -26,6 +26,12 @@ def main() -> None:
     ap.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
     args = ap.parse_args()
 
+    # a crash inside the graphics-card or AI libraries closes Python without a message: print
+    # where it happened in this window instead
+    import faulthandler
+    import sys
+    faulthandler.enable(file=sys.stderr, all_threads=True)
+
     import uvicorn
     from .config import APP_NAME, DATA_DIR
     from .server import app

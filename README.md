@@ -1,5 +1,15 @@
 # Auto Studio
 
+![Warning: AI pictures can be wrong. They are not photos of the real car. Check every picture before you use it.](docs/ai-warning.svg)
+
+> [!CAUTION]
+> **The pictures are made by AI and can be wrong.** The car in the picture can have the wrong colour, model year,
+> wheels, lights, badges or trim, parts can look broken, and damage on the real car may not show.
+> The car names the AI suggests are often wrong too.
+>
+> **Check every picture and name before you use it.** In a car listing, say that the picture is made by AI and show
+> the real photos as well.
+
 **Turn ordinary car photos into professional showroom studio pictures automatically, on your own PC.**
 
 Built for car dealerships: instead of driving every car to a photo studio, import the photos you already
@@ -73,6 +83,7 @@ number plate with your badge, and exports the pictures named by car.
 | AI Studio Lighting (optional) | **IC-Light fc** (lllyasviel) on **Realistic Vision V5.1** (Stable Diffusion 1.5) | 3.85 GB | Apache-2.0 / CreativeML OpenRAIL-M |
 | AI Complete (optional) | **Realistic Vision V5.1 inpainting** (Stable Diffusion 1.5) | 2.1 GB | CreativeML OpenRAIL-M |
 | AI Generate (optional) | **ControlNet 1.1 Canny** (lllyasviel) with **Realistic Vision V5.1** | 0.72 GB (+ IC-Light download for the base) | OpenRAIL / CreativeML OpenRAIL-M |
+| AI Generate: looks at your photo of the car (optional) | **IP-Adapter Plus** for Stable Diffusion 1.5 (h94) | 2.6 GB | Apache-2.0 |
 
 Background removal and identification run through **ONNX Runtime** (CPU by default; GPU with the optional plugin).
 AI Studio Lighting runs through PyTorch + diffusers (the "AI lighting" plugin, about 2.5 GB, installed from the
@@ -97,7 +108,7 @@ picture, like a real studio; with AI Generate on, the car and everything around 
 |---|---|---|
 | GPU | NVIDIA, 6 GB VRAM (GTX 1660 / RTX 2060) | NVIDIA RTX 3060 12 GB or better |
 | RAM | 16 GB | 16–32 GB |
-| Disk | 15 GB free (everything) + space for photos | SSD |
+| Disk | 20 GB free (everything) + space for photos | SSD |
 | Speed (estimated, not yet measured on a GPU) | about 15–30 s per photo | about 5–15 s per photo |
 
 Without an NVIDIA GPU, the AI also works on the CPU (12+ GB RAM), but slowly: AI Generate takes about 12–13 minutes
@@ -110,12 +121,21 @@ about 1 GB, 7.5 GB and 9 GB). Placing a cut-out in the studio takes about 0.5 s.
 BiRefNet usually takes under 1 s. 1,000 photos take about 30 min with ISNet on CPU, or roughly 5 hours with BiRefNet
 General on CPU (fine overnight).
 
+### Windows: installer (recommended)
+
+Download **`AutoStudio-Setup.exe`** from the [releases page](https://github.com/zahiddiff/auto-studio/releases) and run it.
+Auto Studio gets its own window and shortcuts, and is removed in Windows *Settings → Apps*. To update, run the newer
+installer: photos, settings and AI models are kept. If something goes wrong, the reason is in `data\log.txt` in the
+install folder. To build the installer: `py -3 packaging/build_installer.py <version>`.
+
 ## Install & run
 
 **Windows**
 1. Install Python 3.10+ from python.org and tick **"Add python.exe to PATH"**.
-2. Download this repository (Code → Download ZIP) and unzip it.
+2. Download this repository (Code → Download ZIP) and unzip it. Use a short folder such as `C:\AutoStudio`:
+   Windows cannot load the app from a very long folder path.
 3. Double-click **`install.bat`** (one time), then **`run.bat`**. The app opens in your browser.
+   If an installation was interrupted or stopped working, run `install.bat` again: it repairs itself.
 
 **macOS / Linux**
 ```bash
@@ -125,7 +145,7 @@ General on CPU (fine overnight).
 
 On first start, the **Download Library** opens. Click **Download everything (best quality)**: it installs the
 required models, the AI engine (PyTorch), AI Generate, AI Studio Lighting, AI Complete, the best background-removal model and the
-more accurate car identification, about 13 GB in all. **Only the required** (about 780 MB) gives the basic studio
+more accurate car identification, about 15 GB in all. **Only the required** (about 780 MB) gives the basic studio
 without AI; the rest can be added later from the same screen.
 
 All data (models, photos, results, exports) lives in the `data/` folder next to the app. Set the
@@ -140,7 +160,8 @@ dealership) and **Auto_Studio_How_It_Was_Made.pdf** (how the app works and how i
 1. **Studio settings:** pick a studio design, type your dealership name and choose a logo design (or upload a
    logo), pick a watermark design (or turn it off) and set the plate-badge colour. In the live preview, drag the
    logo, watermark, wall line and turntable where you want them.
-2. **Photos:** add photos or import a folder, then press **Generate all**.
+2. **Photos:** add photos or import a folder. With *New AI car*, a list shows a suggested name for every car: keep
+   it or type your own, then press **Draw**. Otherwise the pictures are made right away.
 3. Select photos of one car → **Identify as one car** → check the suggestion → **Rename…**
 4. Click a photo to fine-tune size, position, brightness and straightness, mirror it, draw a plate cover, or
    download it.
@@ -175,7 +196,7 @@ autostudio/
 ## Credits
 
 BiRefNet (Zheng Peng et al., MIT) · DIS / ISNet (Xuebin Qin et al., Apache-2.0) · OpenAI CLIP (MIT) ·
-IC-Light (Lvmin Zhang, Apache-2.0) · Realistic Vision V5.1 and its inpainting version (SG161222,
+IC-Light (Lvmin Zhang, Apache-2.0) · IP-Adapter (Tencent AI Lab, Apache-2.0) · Realistic Vision V5.1 and its inpainting version (SG161222,
 CreativeML OpenRAIL-M) ·
 ONNX model conversions hosted by the rembg and clip-as-service projects.
 Fonts (SIL Open Font License, see `autostudio/assets/fonts/FONTS.txt` and `OFL.txt`): Montserrat, Bebas Neue, Anton,

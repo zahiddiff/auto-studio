@@ -43,12 +43,15 @@ def total_ram_gb() -> float:
         return 8.0
 
 
+_gpu_failed = False   # a model failed on the graphics card: the rest of this session runs on the CPU
+
+
 def make_session(path, low_memory: bool = False):
     import onnxruntime as ort
     opts = ort.SessionOptions()
     if low_memory:
         opts.enable_cpu_mem_arena = False  # ~1 GB less peak RAM, a little slower
-    providers = library.gpu_providers() + ["CPUExecutionProvider"]
+    providers = ([] if _gpu_failed else library.onnx_providers()) + ["CPUExecutionProvider"]
     return ort.InferenceSession(str(path), sess_options=opts, providers=providers)
 
 
@@ -61,7 +64,7 @@ def _session(model_id: str):
             _sessions.clear()  # keep only one big model in memory
             gc.collect()
             _sessions[model_id] = make_session(library.model_path(model_id),
-                                               low_memory=model_id.startswith("birefnet") and not library.gpu_providers())
+                                               low_memory=model_id.startswith("birefnet") and not library.onnx_providers())
         return _sessions[model_id]
 
 
@@ -72,8 +75,14 @@ def unload() -> None:
 
 
 def auto_model() -> str:
-    """Best model this PC can run: BiRefNet with a GPU or 16 GB RAM, else ISNet."""
-    strong = bool(library.gpu_providers()) or total_ram_gb() >= 15
+    """Best model this PC can run: BiRefNet with a GPU or 16 GB RAM, else ISNet. With DirectML
+    (the Windows graphics-card plugin) BiRefNet needs more than 8 GB of graphics memory: on smaller
+    or unknown cards ISNet, as running out of memory there can leave the card unusable."""
+    gpu = library.gpu_providers()
+    if gpu:
+        strong = not ("DmlExecutionProvider" in gpu and library.gpu_memory_gb() < 10)
+    else:
+        strong = total_ram_gb() >= 15
     order = ["birefnet-general", "birefnet-lite", "isnet-general"] if strong else ["isnet-general", "birefnet-lite"]
     for mid in order:
         if library.is_installed(library.get_item(mid)):
@@ -81,11 +90,17 @@ def auto_model() -> str:
     raise RuntimeError("No background-removal model is downloaded. Open the Download Library.")
 
 
+_too_big: set[str] = set()   # models that ran out of memory on this PC (until the app restarts)
+
+
 def pick_model(preferred: str) -> str:
     """Use the preferred segmentation model if downloaded, else the best available one."""
-    if preferred in MODELS and library.is_installed(library.get_item(preferred)):
+    if preferred in MODELS and preferred not in _too_big and library.is_installed(library.get_item(preferred)):
         return preferred
-    return auto_model()
+    mid = auto_model()
+    if mid in _too_big and library.is_installed(library.get_item("isnet-general")):
+        return "isnet-general"
+    return mid
 
 
 def _keep_main_object(alpha: np.ndarray) -> np.ndarray:
@@ -130,7 +145,22 @@ def cutout_mask(img: Image.Image, model_id: str = "birefnet-general") -> Image.I
     rgb = img.convert("RGB").resize((SIZE, SIZE), Image.BICUBIC)
     x = (np.asarray(rgb, dtype=np.float32) / 255.0 - np.array(cfg["mean"], np.float32)) / np.array(cfg["std"], np.float32)
     x = x.transpose(2, 0, 1)[None].astype(np.float32)
-    out = sess.run(None, {sess.get_inputs()[0].name: x})[0][0, 0]
+    try:
+        out = sess.run(None, {sess.get_inputs()[0].name: x})[0][0, 0]
+    except Exception as e:  # noqa: BLE001
+        # BiRefNet needs more graphics memory than 8 GB cards have with DirectML ("Not enough memory
+        # resources"): use the smaller ISNet for the rest of this session
+        if mid == "isnet-general" or not library.is_installed(library.get_item("isnet-general")):
+            raise
+        print(f"[cut-out] {mid} failed ({str(e).splitlines()[0][:120]}); using ISNet instead, "
+              "and the CPU for the rest of this session", flush=True)
+        global _gpu_failed
+        _too_big.add(mid)
+        _gpu_failed = True   # after running out of memory, more work on the card can crash the app
+        unload()
+        from . import identify
+        identify.unload()
+        return cutout_mask(img, "isnet-general")
     pred = 1.0 / (1.0 + np.exp(-out)) if cfg["sigmoid"] else out
     lo, hi = float(pred.min()), float(pred.max())
     pred = (pred - lo) / max(hi - lo, 1e-6)
