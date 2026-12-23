@@ -210,9 +210,12 @@ def _load_mask(it: dict, photo: Image.Image, settings: studio.StudioSettings) ->
 
 
 def _free_for(stage: str) -> None:
-    """On PCs without a graphics card both big models don't fit in RAM together: swap them."""
-    from . import relight
-    if relight.device_name() in ("cuda", "mps"):
+    """On PCs without a graphics card both big models don't fit in RAM together: swap them. The same goes
+    for BiRefNet (up to 7 GB) next to the AI engine on a PC with 16 GB, when it runs on the processor."""
+    from . import library, relight
+    if relight.device_name() in ("cuda", "mps") and not (
+            segment.pick_model(get_settings().seg_model).startswith("birefnet")
+            and not library.onnx_providers() and segment.total_ram_gb() < 24):
         return
     from . import complete, generate
     keep = {"cut": segment, "complete": complete, "relight": relight, "generate": generate}.get(stage, relight)
@@ -363,34 +366,49 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
     clean = replace(s, logo_mode="none", watermark=False)
     new_car = s.gen_scene == "new"
     prompt = s.gen_prompt
-    reference = None
+    reference = marked = None
+    follow = new_car and follows_photo(it, photo, mask, s)
     if new_car:
         reference = _reference(photo, mask, clean, adj)   # the real car, for the AI to look at
+        # a guessed name the AI itself is unsure of would put another model's lights on the car in the photo
+        named = {**it, "name": ""} if follow and _unsure_name(it) else it
+        desc, body, rgb = car_description(named, photo, mask, s)
+        prompt = (s.gen_prompt or generate.NEW_PROMPT).replace("{desc}", desc).replace("{room}", generate.room_words(s)).replace("{light}", generate.light_words(s))
+        update(it["id"], ai_desc=desc, ai_body=body, ai_follow=follow)
+    if follow:
+        # a new picture of the car in the photo: the AI paints over the real car, so its shape, lights
+        # and grille are right even when the name is not
+        quad = _photo_plate(it, photo, mask) if s.gen_plate_badge and not adj.plates else None
+        if quad:
+            from PIL import ImageDraw
+            from . import clay
+            marked = photo.copy()
+            ImageDraw.Draw(marked).polygon([tuple(p) for p in quad], fill=clay.PLATE_MARK)
+    elif new_car:
         # a new picture of the same model and colour at the Encar angle: the AI paints over a
         # clay model of the right body shape, placed like every other car
-        desc, body, rgb = car_description(it, photo, mask, s)
         from . import clay
         c = clay.render(body, rgb, 1400)
-        marked = clay.render(body, rgb, 1400, plate_colour=clay.PLATE_MARK)
+        marked = clay.render(body, rgb, 1400, plate_colour=clay.PLATE_MARK).convert("RGB")
         photo, mask = c.convert("RGB"), c.getchannel("A")
         clean, s = replace(clean, auto_tone=False), replace(s, auto_tone=False)
         # plate covers etc. were for the photo; a little smaller, as the AI tends to draw the car larger
         adj = studio.ItemAdjust(scale=adj.scale * 0.9, dx=adj.dx, dy=adj.dy)
-        prompt = (s.gen_prompt or generate.NEW_PROMPT).replace("{desc}", desc).replace("{room}", generate.room_words(s)).replace("{light}", generate.light_words(s))
-        update(it["id"], ai_desc=desc, ai_body=body)
     # the layout: the car placed in the empty studio, without logo, watermark or plate badges
     layout = studio.render(photo, mask, clean, replace(adj, plates=[]))
     final = studio.render(photo, mask, s, adj)
-    if new_car and s.gen_plate_badge:
-        # the dealer's badge on the number plate, in perspective, where the clay model has its plate
-        # (the AI paints its own plate there, with made-up letters)
-        quad = _plate_quad(studio.render(marked.convert("RGB"), mask, clean, replace(adj, plates=[])),
+    if marked is not None and s.gen_plate_badge:
+        # the dealer's badge on the number plate, in perspective, where the photo or the clay model has
+        # its plate (the AI paints its own plate there, with made-up letters)
+        quad = _plate_quad(studio.render(marked, mask, replace(clean, auto_tone=False), replace(adj, plates=[], exposure=0.0)),
                            layout.info["car_alpha"])
         if quad is not None:
             final = studio.draw_plate_quad(final, quad, s)
     v = _variant(it)
     h = hashlib.sha1(layout.resize((200, 120)).tobytes())
     ref = f"|ref{generate.IPA_SCALE}" if reference is not None and generate.uses_reference() else ""
+    if follow:
+        ref = f"|follow{generate.FOLLOW_STRENGTH}/{generate.FOLLOW_CONTROL}/{generate.FOLLOW_REFERENCE if generate.uses_reference() else 0}"
     h.update(f"{generate.METHOD}|{s.ai_quality}|{prompt}|{s.gen_scene}|{v}{ref}".encode())
     key = h.hexdigest()
     f = GENERATED_DIR / f"{it['id']}.png"
@@ -403,10 +421,11 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
         guide = (generate.turntable_guide(layout.size, studio.floor_geometry(s, *layout.size))
                  if ai_room and s.turntable else None)
         gen = generate.generate(layout, prompt=prompt, quality=s.ai_quality, seed=2024 + 1000 * v,
-                                strength=generate.NEW_STRENGTH if new_car else 0.75 if ai_room else 0.6,
-                                control=generate.NEW_CONTROL if new_car else 0.8, guide=guide,
-                                loose_outline=layout.info["car_alpha"] if new_car else None,
+                                strength=generate.FOLLOW_STRENGTH if follow else generate.NEW_STRENGTH if new_car else 0.75 if ai_room else 0.6,
+                                control=generate.FOLLOW_CONTROL if follow else generate.NEW_CONTROL if new_car else 0.8, guide=guide,
+                                loose_outline=layout.info["car_alpha"] if new_car and not follow else None,
                                 reference=reference,
+                                reference_scale=generate.FOLLOW_REFERENCE if follow else generate.IPA_SCALE,
                                 progress=lambda x: update(it["id"], progress=round(x, 2)))
         if new_car:
             try:   # no roof aerial: paint out anything thin the AI put above the roof
@@ -424,8 +443,52 @@ def _generated(it: dict, photo: Image.Image, mask: Image.Image, s: studio.Studio
         gen.save(f)
         update(it["id"], gen_key=key)
     update(it["id"], ai_generated=True, ai_new=new_car, status="rendering")
-    return generate.finish(gen, layout, final, layout.info["car_alpha"], colour=0.0 if new_car else 0.85,
+    return generate.finish(gen, layout, final, layout.info["car_alpha"], colour=0.5 if follow else 0.0 if new_car else 0.85,
                            scene=_finish_scene(s))
+
+
+def follows_photo(it: dict, photo: Image.Image, mask: Image.Image, s: studio.StudioSettings) -> bool:
+    """Whether "New AI car" can draw over the car in the photo: its front must be visible, whole and large
+    enough. A car seen from behind, from the side or cut off is drawn on the clay model instead, and so
+    is one whose body shape the user picked by hand."""
+    if not s.gen_follow or ((it.get("adj") or {}).get("body") or "auto") != "auto":
+        return False
+    a = np.asarray(mask, np.float32) / 255.0
+    ys, xs = np.where(a > 0.5)
+    if not len(xs) or studio.cut_sides(a):
+        return False
+    w, h = np.ptp(xs) + 1, np.ptp(ys) + 1
+    if w < 350 or w / h > 2.75:
+        return False
+    try:
+        return identify.front_view(embedding(it["id"]))
+    except Exception as e:  # noqa: BLE001 - identification model missing or failing
+        print(f"[follow] photo angle skipped: {e}", flush=True)
+        return False
+
+
+def _unsure_name(it: dict) -> bool:
+    """Whether the car's name is the AI's own suggestion, kept unchanged, that it was not sure about."""
+    best = ((it.get("ident") or {}).get("candidates") or [None])[0]
+    return bool(best and best["name"] == it.get("name") and not it.get("name_sure")
+                and best.get("source") != "memory" and best["score"] < identify.SURE)
+
+
+def _photo_plate(it: dict, photo: Image.Image, mask: Image.Image) -> list | None:
+    """Corners of the number plate in the photo (found once per cut-out), or None."""
+    key = f"{(MASKS_DIR / (it['id'] + '.png')).stat().st_mtime:.0f}"
+    known = get(it["id"]).get("plate") or {}
+    if known.get("key") == key:
+        return known["quad"]
+    from . import plate
+    try:
+        quad = plate.find(photo, mask)
+    except Exception as e:  # noqa: BLE001 - no badge then: the user can draw one
+        print(f"[plate] skipped: {e}", flush=True)
+        return None
+    quad = [[round(float(v), 1) for v in p] for p in quad] if quad else None
+    update(it["id"], plate={"key": key, "quad": quad})
+    return quad
 
 
 def _reference(photo: Image.Image, mask: Image.Image, clean: studio.StudioSettings,
@@ -631,7 +694,7 @@ def _wait_for_name(ids: list[str]) -> None:
 def rename(ids: list[str], name: str, remember: bool = True) -> None:
     name = name.strip()
     for i in ids:
-        update(i, name=name)
+        update(i, name=name, name_sure=remember and bool(name))
     if remember and name:
         embs = [embedding(i) for i in ids if (EMB_DIR / f"{i}.npy").exists()]
         if embs:

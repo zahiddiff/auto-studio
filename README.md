@@ -34,13 +34,14 @@ number plate with your badge, and exports the pictures named by car.
   corner or anywhere you drag it; a second line for a phone number or website; own font, size and opacity.
 - **Number-plate badge.** On AI pictures the dealer's badge is put on the number plate in perspective.
 - **AI Generate: the whole picture painted by AI.** With the AI models installed (on by default). Three kinds of picture:
-  - **New AI car, Encar angle** (default): the AI draws a brand-new studio photograph of the same model and colour,
-    always from the front three-quarter angle and centred on the turntable, like Encar, whatever the angle of the
-    photo (even a head-on street photo). The pose comes from a 3-D clay model of the right body shape (sedan, coupe,
-    hatchback, wagon, SUV, city car, van, pickup); the model and colour come from the car's name and its photo, or
-    from the description you type in the photo editor. **This is not a photo of the actual car**: condition, wheels,
-    trim and badges can differ. These pictures are marked **"AI picture · not the real car"**; tell customers they
-    are illustrations and show the real photos too.
+  - **New AI car** (default): the AI draws a brand-new studio photograph of the same model and colour. When the photo
+    shows the front of the car, the AI draws over that car, so its shape, lights and grille follow the real one even
+    if the suggested name is wrong. A car seen from behind, straight from the side, cut off or very small is drawn
+    from its name instead, at the front three-quarter angle like Encar, on a 3-D clay model of the right body shape
+    (sedan, coupe, hatchback, wagon, SUV, city car, van, pickup). Turn off "Follow the car in the photo" in Studio
+    settings to draw every car that way. **This is not a photo of the actual car**: condition, wheels, trim and
+    badges can differ, and the newest models can get the lights or grille of another version. These pictures are
+    marked **"AI picture · not the real car"**; tell customers they are illustrations and show the real photos too.
   - **Your real car, AI-drawn studio room**: the AI repaints the actual car (same shape, angle and colour) in a
     studio room it draws.
   - **Your real car, fixed studio**: the AI repaints the actual car on the app's fixed studio.
@@ -185,7 +186,8 @@ autostudio/
   relight.py     AI Studio Lighting (IC-Light) with detail and colour transfer from the original
   complete.py    AI Complete: draws the cut-off part of a car (Stable Diffusion inpainting)
   generate.py    AI Generate: paints the whole studio photo (Stable Diffusion + ControlNet)
-  clay.py        3-D clay-model car at the Encar angle (the pose for "New AI car")
+  clay.py        3-D clay-model car at the Encar angle ("New AI car" when the photo cannot be followed)
+  plate.py       finds the number plate in a photo, for the dealer's badge
   logos.py       text-logo designs and fonts
   identify.py    car identification (CLIP zero-shot + memory of confirmed names)
   workspace.py   photo list, background job queue, export
